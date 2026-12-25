@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#111214" />
+  <rect x="44" y="44" width="424" height="424" rx="68" fill="#181A1E" stroke="#2D3139" stroke-width="6" />
+  <!-- Top OLED screen bar -->
+  <rect x="84" y="92" width="344" height="84" rx="18" fill="#0B0C0E" stroke="#2D3139" stroke-width="4" />
+  <!-- Waveform inside OLED -->
+  <path d="M116 134 L148 134 L166 108 L188 158 L210 118 L230 148 L252 104 L274 162 L296 122 L316 144 L334 134 L396 134" fill="none" stroke="#FF5C1A" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" />
+  <!-- 4 Pocket Operator step LEDs -->
+  <circle cx="122" cy="222" r="14" fill="#FF5C1A" />
+  <circle cx="210" cy="222" r="14" fill="#2D3139" />
+  <circle cx="298" cy="222" r="14" fill="#FF5C1A" opacity="0.55" />
+  <circle cx="386" cy="222" r="14" fill="#2D3139" />
+  <!-- Tactile keyboard pads -->
+  <rect x="84" y="268" width="76" height="148" rx="16" fill="#F3F2EE" />
+  <rect x="174" y="268" width="76" height="148" rx="16" fill="#F3F2EE" />
+  <rect x="264" y="268" width="76" height="148" rx="16" fill="#FF5C1A" />
+  <rect x="354" y="268" width="74" height="148" rx="16" fill="#F3F2EE" />
+</svg>

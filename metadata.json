@@ -1,0 +1,6 @@
+{
+  "name": "KlaSynth — Synthétiseur & Looper Bluetooth",
+  "description": "Synthétiseur musical et looper 16 pas en mode paysage pour clavier Bluetooth, avec vrais échantillons d'instruments, stylophone analogique et effets Pocket Operator.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

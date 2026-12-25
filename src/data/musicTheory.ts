@@ -1,0 +1,764 @@
+import {
+  ChordSlot,
+  DrumPadConfig,
+  DrumPadId,
+  InstrumentCategory,
+  InstrumentConfig,
+  InstrumentId,
+  MelodySlot,
+  PresetGroove,
+  ScaleDefinition,
+} from '../types/music';
+
+export const INSTRUMENT_CATEGORIES: Array<{ id: InstrumentCategory; label: string }> = [
+  { id: 'claviers', label: 'Claviers & Pianos' },
+  { id: 'cordes', label: 'Cordes & Guitares' },
+  { id: 'vents', label: 'Vents & Cuivres' },
+  { id: 'monde', label: 'Monde & Percus' },
+  { id: 'synthe', label: 'Synthétiseur & Batterie' },
+];
+
+export function getContrastText(hex: string): '#17212E' | '#FFFFFF' {
+  const clean = hex.replace('#', '');
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.62 ? '#17212E' : '#FFFFFF';
+}
+
+// 28 couleurs strictement uniques (aucun doublon) pour repérer chaque instrument immédiatement
+export const INSTRUMENTS: InstrumentConfig[] = [
+  // Claviers & Pianos
+  {
+    id: 'piano',
+    name: 'Piano à queue',
+    shortName: 'Piano',
+    category: 'claviers',
+    description: 'Grand piano acoustique de concert',
+    kind: 'melodic',
+    accentColor: '#0284C7', // Bleu azur
+    strumDelay: 0.008,
+    release: 1.2,
+    volumeDb: -2,
+  },
+  {
+    id: 'electric_piano',
+    name: 'Piano électrique',
+    shortName: 'Piano élec.',
+    category: 'claviers',
+    description: 'Son doux et chaleureux façon Rhodes',
+    kind: 'melodic',
+    accentColor: '#4F46E5', // Indigo électrique
+    soundfont: 'electric_piano_1',
+    strumDelay: 0.01,
+    release: 1.1,
+    volumeDb: -2,
+  },
+  {
+    id: 'organ',
+    name: 'Orgue Hammond',
+    shortName: 'Orgue',
+    category: 'claviers',
+    description: 'Orgue jazz, soul et rock',
+    kind: 'melodic',
+    accentColor: '#D97706', // Ambre doré
+    soundfont: 'drawbar_organ',
+    sustained: true,
+    release: 0.35,
+    volumeDb: -4,
+  },
+  {
+    id: 'harpsichord',
+    name: 'Clavecin',
+    shortName: 'Clavecin',
+    category: 'claviers',
+    description: 'Cordes pincées classiques et baroques',
+    kind: 'melodic',
+    accentColor: '#CA8A04', // Or antique
+    soundfont: 'harpsichord',
+    strumDelay: 0.01,
+    release: 0.65,
+    volumeDb: -4,
+  },
+
+  // Cordes & Guitares
+  {
+    id: 'guitar',
+    name: 'Guitare folk',
+    shortName: 'Guitare',
+    category: 'cordes',
+    description: 'Guitare acoustique cordes acier avec grattage',
+    kind: 'melodic',
+    accentColor: '#EA580C', // Orange abricot
+    soundfont: 'acoustic_guitar_steel',
+    strumDelay: 0.022,
+    release: 1.1,
+    volumeDb: -1,
+  },
+  {
+    id: 'guitar_nylon',
+    name: 'Guitare classique',
+    shortName: 'Guit. nylon',
+    category: 'cordes',
+    description: 'Guitare espagnole cordes nylon douces',
+    kind: 'melodic',
+    accentColor: '#C2410C', // Terracotta chaud
+    soundfont: 'acoustic_guitar_nylon',
+    strumDelay: 0.024,
+    release: 1.0,
+    volumeDb: -1,
+  },
+  {
+    id: 'guitar_electric',
+    name: 'Guitare électrique',
+    shortName: 'Guit. élec.',
+    category: 'cordes',
+    description: 'Son clair pop, funk et rock',
+    kind: 'melodic',
+    accentColor: '#DC2626', // Rouge corail
+    soundfont: 'electric_guitar_clean',
+    strumDelay: 0.02,
+    release: 0.9,
+    volumeDb: -2,
+  },
+  {
+    id: 'ukulele',
+    name: 'Ukulélé',
+    shortName: 'Ukulélé',
+    category: 'cordes',
+    description: 'Vrai ukulélé soprano enregistré note par note',
+    kind: 'melodic',
+    accentColor: '#EAB308', // Jaune soleil mangue
+    strumDelay: 0.028,
+    release: 0.85,
+    volumeDb: 1,
+  },
+  {
+    id: 'violin',
+    name: 'Violon',
+    shortName: 'Violon',
+    category: 'cordes',
+    description: 'Vrai violon expressif avec tenue d’archet',
+    kind: 'melodic',
+    accentColor: '#E11D48', // Rose framboise
+    soundfont: 'violin',
+    sustained: true,
+    release: 0.75,
+    volumeDb: -2,
+  },
+  {
+    id: 'cello',
+    name: 'Violoncelle',
+    shortName: 'Violoncelle',
+    category: 'cordes',
+    description: 'Vrai violoncelle profond et chaleureux',
+    kind: 'melodic',
+    accentColor: '#9D174D', // Bordeaux velours
+    soundfont: 'cello',
+    sustained: true,
+    octaveOffset: -1,
+    release: 0.85,
+    volumeDb: -1,
+  },
+  {
+    id: 'harp',
+    name: 'Harpe',
+    shortName: 'Harpe',
+    category: 'cordes',
+    description: 'Arpèges cristallins et féeriques',
+    kind: 'melodic',
+    accentColor: '#9333EA', // Lavande lumineuse
+    soundfont: 'orchestral_harp',
+    strumDelay: 0.045,
+    release: 1.8,
+    volumeDb: -1,
+  },
+  {
+    id: 'strings',
+    name: 'Ensemble cordes',
+    shortName: 'Cordes',
+    category: 'cordes',
+    description: 'Orchestre de cordes cinématique',
+    kind: 'melodic',
+    accentColor: '#DB2777', // Rose pétale
+    soundfont: 'string_ensemble_1',
+    sustained: true,
+    release: 1.1,
+    volumeDb: -3,
+  },
+
+  // Vents & Cuivres
+  {
+    id: 'trombone',
+    name: 'Trombone',
+    shortName: 'Trombone',
+    category: 'vents',
+    description: 'Vrai trombone chaud et puissant',
+    kind: 'melodic',
+    accentColor: '#B45309', // Cuivre éclatant
+    soundfont: 'trombone',
+    sustained: true,
+    octaveOffset: -1,
+    release: 0.45,
+    volumeDb: -2,
+  },
+  {
+    id: 'trumpet',
+    name: 'Trompette',
+    shortName: 'Trompette',
+    category: 'vents',
+    description: 'Vraie trompette brillante et expressive',
+    kind: 'melodic',
+    accentColor: '#A16207', // Laiton doré
+    soundfont: 'trumpet',
+    sustained: true,
+    release: 0.4,
+    volumeDb: -3,
+  },
+  {
+    id: 'sax',
+    name: 'Saxophone',
+    shortName: 'Saxo',
+    category: 'vents',
+    description: 'Saxophone alto jazz et soul',
+    kind: 'melodic',
+    accentColor: '#F59E0B', // Miel solaire
+    soundfont: 'alto_sax',
+    sustained: true,
+    release: 0.45,
+    volumeDb: -2,
+  },
+  {
+    id: 'flute',
+    name: 'Flûte traversière',
+    shortName: 'Flûte',
+    category: 'vents',
+    description: 'Flûte douce et aérienne',
+    kind: 'melodic',
+    accentColor: '#0D9488', // Turquoise lagon
+    soundfont: 'flute',
+    sustained: true,
+    release: 0.55,
+    volumeDb: -2,
+  },
+  {
+    id: 'accordion',
+    name: 'Accordéon',
+    shortName: 'Accordéon',
+    category: 'vents',
+    description: 'Accordéon musette et folk français',
+    kind: 'melodic',
+    accentColor: '#E53E3E', // Rouge cerise
+    soundfont: 'accordion',
+    sustained: true,
+    release: 0.45,
+    volumeDb: -3,
+  },
+
+  // Monde & Percussions mélodiques
+  {
+    id: 'kalimba',
+    name: 'Kalimba',
+    shortName: 'Kalimba',
+    category: 'monde',
+    description: 'Piano à pouces africain doux et cristallin',
+    kind: 'melodic',
+    accentColor: '#059669', // Menthe émeraude
+    soundfont: 'kalimba',
+    strumDelay: 0.032,
+    release: 1.4,
+    volumeDb: 1,
+  },
+  {
+    id: 'marimba',
+    name: 'Marimba',
+    shortName: 'Marimba',
+    category: 'monde',
+    description: 'Lames en bois chaudes et rythmées',
+    kind: 'melodic',
+    accentColor: '#65A30D', // Vert pomme
+    soundfont: 'marimba',
+    strumDelay: 0.02,
+    release: 1.0,
+    volumeDb: 0,
+  },
+  {
+    id: 'vibraphone',
+    name: 'Vibraphone',
+    shortName: 'Vibraphone',
+    category: 'monde',
+    description: 'Lames métalliques douces façon jazz',
+    kind: 'melodic',
+    accentColor: '#0891B2', // Cyan lagon
+    soundfont: 'vibraphone',
+    strumDelay: 0.025,
+    release: 1.5,
+    volumeDb: -1,
+  },
+  {
+    id: 'choir',
+    name: 'Chœurs',
+    shortName: 'Chœurs',
+    category: 'monde',
+    description: 'Voix célestes et ambiances cinématographiques',
+    kind: 'melodic',
+    accentColor: '#7C3AED', // Violet céleste
+    soundfont: 'choir_aahs',
+    sustained: true,
+    release: 1.2,
+    volumeDb: -2,
+  },
+
+  // Synthétiseur & Batterie
+  {
+    id: 'stylophone',
+    name: 'Stylophone',
+    shortName: 'Stylophone',
+    category: 'synthe',
+    description: 'Son rétro analogique avec notes glissées et vibrato',
+    kind: 'melodic',
+    accentColor: '#FF5C1A', // Orange tangerine
+    sustained: true,
+    volumeDb: -8,
+  },
+  {
+    id: 'synth_lead',
+    name: 'Synthé Solo',
+    shortName: 'Synthé Solo',
+    category: 'synthe',
+    description: 'Lead analogique en dent de scie puissant',
+    kind: 'melodic',
+    accentColor: '#C026D3', // Fuchsia pop
+    soundfont: 'lead_2_sawtooth',
+    sustained: true,
+    release: 0.45,
+    volumeDb: -4,
+  },
+  {
+    id: 'synth_square',
+    name: 'Synthé Rétro 80',
+    shortName: 'Synthé 80',
+    category: 'synthe',
+    description: 'Onde carrée rétro années 80 et jeux vidéo',
+    kind: 'melodic',
+    accentColor: '#06B6D4', // Turquoise néon
+    soundfont: 'lead_1_square',
+    sustained: true,
+    release: 0.4,
+    volumeDb: -4,
+  },
+  {
+    id: 'synth_pad',
+    name: 'Nappe Synthé',
+    shortName: 'Nappe',
+    category: 'synthe',
+    description: 'Nappe chaude et enveloppante de synthétiseur',
+    kind: 'melodic',
+    accentColor: '#6366F1', // Pervenche
+    soundfont: 'pad_2_warm',
+    sustained: true,
+    release: 1.4,
+    volumeDb: -3,
+  },
+  {
+    id: 'synth_brass',
+    name: 'Cuivres Synthé',
+    shortName: 'Cuivres 80',
+    category: 'synthe',
+    description: 'Cuivres électroniques puissants années 80',
+    kind: 'melodic',
+    accentColor: '#84CC16', // Citron vert vif
+    soundfont: 'synth_brass_1',
+    sustained: true,
+    release: 0.55,
+    volumeDb: -3,
+  },
+  {
+    id: 'synth_bass',
+    name: 'Basse Synthé',
+    shortName: 'Basse',
+    category: 'synthe',
+    description: 'Grosse basse électronique profonde',
+    kind: 'melodic',
+    accentColor: '#2563EB', // Bleu cobalt
+    soundfont: 'synth_bass_1',
+    octaveOffset: -1,
+    release: 0.35,
+    volumeDb: -2,
+  },
+  {
+    id: 'drums',
+    name: 'Batterie',
+    shortName: 'Batterie',
+    category: 'synthe',
+    description: 'Vrai kit de batterie acoustique et percussions',
+    kind: 'drums',
+    accentColor: '#16A34A', // Vert prairie
+    volumeDb: -1,
+  },
+  {
+    id: 'sampler',
+    name: 'Bruitages & Extraits',
+    shortName: 'Bruitages',
+    category: 'monde',
+    description: 'Vos sons enregistrés au micro ou extraits audio importés',
+    kind: 'sampler',
+    accentColor: '#EC4899', // Rose vif micro
+    volumeDb: 0,
+  },
+];
+
+// 6 touches rapides par défaut (1 à 6) — entièrement personnalisables avec n'importe lequel des 29 instruments
+export const DEFAULT_QUICK_SLOTS: InstrumentId[] = [
+  'piano',
+  'ukulele',
+  'violin',
+  'kalimba',
+  'stylophone',
+  'drums',
+];
+
+export const SLOT_CODES = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6'] as const;
+
+export const CHORD_KEY_SLOTS = [
+  { code: 'KeyQ', qwerty: 'Q', azerty: 'A' },
+  { code: 'KeyW', qwerty: 'W', azerty: 'Z' },
+  { code: 'KeyE', qwerty: 'E', azerty: 'E' },
+  { code: 'KeyR', qwerty: 'R', azerty: 'R' },
+  { code: 'KeyT', qwerty: 'T', azerty: 'T' },
+  { code: 'KeyY', qwerty: 'Y', azerty: 'Y' },
+] as const;
+
+export const MELODY_KEY_SLOTS = [
+  { code: 'KeyA', qwerty: 'A', azerty: 'Q' },
+  { code: 'KeyS', qwerty: 'S', azerty: 'S' },
+  { code: 'KeyD', qwerty: 'D', azerty: 'D' },
+  { code: 'KeyF', qwerty: 'F', azerty: 'F' },
+  { code: 'KeyG', qwerty: 'G', azerty: 'G' },
+  { code: 'KeyH', qwerty: 'H', azerty: 'H' },
+  { code: 'KeyJ', qwerty: 'J', azerty: 'J' },
+  { code: 'KeyK', qwerty: 'K', azerty: 'K' },
+] as const;
+
+export const DRUM_PADS: DrumPadConfig[] = [
+  { id: 'kick', index: 0, code: 'KeyA', qwertyLabel: 'A', azertyLabel: 'Q', name: 'Grosse caisse', shortName: 'Grosse c.' },
+  { id: 'snare', index: 1, code: 'KeyS', qwertyLabel: 'S', azertyLabel: 'S', name: 'Caisse claire', shortName: 'Caisse cl.' },
+  { id: 'hihat', index: 2, code: 'KeyD', qwertyLabel: 'D', azertyLabel: 'D', name: 'Charley fermé', shortName: 'Charley' },
+  { id: 'openhat', index: 3, code: 'KeyF', qwertyLabel: 'F', azertyLabel: 'F', name: 'Charley ouvert', shortName: 'Ch. ouvert' },
+  { id: 'clap', index: 4, code: 'KeyG', qwertyLabel: 'G', azertyLabel: 'G', name: 'Claquement', shortName: 'Claquement' },
+  { id: 'tomLow', index: 5, code: 'KeyH', qwertyLabel: 'H', azertyLabel: 'H', name: 'Tom grave', shortName: 'Tom grave' },
+  { id: 'tomMid', index: 6, code: 'KeyJ', qwertyLabel: 'J', azertyLabel: 'J', name: 'Tom aigu', shortName: 'Tom aigu' },
+  { id: 'perc', index: 7, code: 'KeyK', qwertyLabel: 'K', azertyLabel: 'K', name: 'Percussion', shortName: 'Percu' },
+];
+
+export const CUSTOM_SAMPLE_SLOTS = [
+  { id: 'sample_0' as const, index: 0, code: 'KeyA', qwertyLabel: 'A', azertyLabel: 'Q', defaultName: 'Bruitage 1' },
+  { id: 'sample_1' as const, index: 1, code: 'KeyS', qwertyLabel: 'S', azertyLabel: 'S', defaultName: 'Bruitage 2' },
+  { id: 'sample_2' as const, index: 2, code: 'KeyD', qwertyLabel: 'D', azertyLabel: 'D', defaultName: 'Bruitage 3' },
+  { id: 'sample_3' as const, index: 3, code: 'KeyF', qwertyLabel: 'F', azertyLabel: 'F', defaultName: 'Bruitage 4' },
+  { id: 'sample_4' as const, index: 4, code: 'KeyG', qwertyLabel: 'G', azertyLabel: 'G', defaultName: 'Bruitage 5' },
+  { id: 'sample_5' as const, index: 5, code: 'KeyH', qwertyLabel: 'H', azertyLabel: 'H', defaultName: 'Bruitage 6' },
+  { id: 'sample_6' as const, index: 6, code: 'KeyJ', qwertyLabel: 'J', azertyLabel: 'J', defaultName: 'Bruitage 7' },
+  { id: 'sample_7' as const, index: 7, code: 'KeyK', qwertyLabel: 'K', azertyLabel: 'K', defaultName: 'Bruitage 8' },
+];
+
+export const ARP_MODES = [
+  { id: 'off' as const, label: 'Normal', hint: 'Joue l’accord complet en une fois' },
+  { id: 'up' as const, label: 'Arpège ↑', hint: 'Égrène les notes vers l’aigu en rythme' },
+  { id: 'updown' as const, label: 'Arpège ↕', hint: 'Aller-retour fluide sur l’accord' },
+  { id: 'pulse' as const, label: 'Rythme', hint: 'Rejoue l’accord en cadence tant que la touche est maintenue' },
+];
+
+export const MIDI_DURATION_OPTIONS = [
+  { id: '16n', label: 'Très court' },
+  { id: '8n', label: 'Court' },
+  { id: '4n', label: 'Moyen' },
+  { id: '2n', label: 'Long' },
+  { id: '1n', label: 'Très long' },
+];
+
+export const DRUM_SEQUENCER_LANES: DrumPadId[] = ['kick', 'snare', 'hihat', 'clap'];
+
+const NOTE_NAMES_SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const FRENCH_NOTES: Record<string, string> = {
+  C: 'Do',
+  'C#': 'Do#',
+  D: 'Ré',
+  'D#': 'Mib',
+  E: 'Mi',
+  F: 'Fa',
+  'F#': 'Fa#',
+  G: 'Sol',
+  'G#': 'Sol#',
+  A: 'La',
+  'A#': 'Sib',
+  B: 'Si',
+};
+
+const FLAT_DISPLAY_SYMBOLS: Record<string, string> = {
+  'D#': 'Eb',
+  'A#': 'Bb',
+  'G#': 'Ab',
+};
+
+function midiToNote(midi: number): string {
+  const name = NOTE_NAMES_SHARP[((midi % 12) + 12) % 12];
+  const octave = Math.floor(midi / 12) - 1;
+  return `${name}${octave}`;
+}
+
+function midiToNoteClass(midi: number): string {
+  return NOTE_NAMES_SHARP[((midi % 12) + 12) % 12];
+}
+
+export function transposeNote(note: string, octaveDelta: number): string {
+  if (octaveDelta === 0) return note;
+  const match = note.match(/^([A-G]#?)(-?\d+)$/);
+  if (!match) return note;
+  const pitch = match[1];
+  const oct = Math.max(1, Math.min(7, parseInt(match[2], 10) + octaveDelta));
+  return `${pitch}${oct}`;
+}
+
+interface ScaleBlueprint {
+  id: string;
+  name: string;
+  mood: string;
+  rootMidi: number;
+  mode: 'major' | 'minor';
+  useFlats?: boolean;
+}
+
+const SCALE_BLUEPRINTS: ScaleBlueprint[] = [
+  { id: 'a-minor', name: 'La Mineur', mood: 'Mélancolique', rootMidi: 57, mode: 'minor' },
+  { id: 'c-major', name: 'Do Majeur', mood: 'Lumineux', rootMidi: 60, mode: 'major' },
+  { id: 'd-minor', name: 'Ré Mineur', mood: 'Cinématique', rootMidi: 62, mode: 'minor', useFlats: true },
+  { id: 'g-major', name: 'Sol Majeur', mood: 'Chaleureux', rootMidi: 55, mode: 'major' },
+  { id: 'e-minor', name: 'Mi Mineur', mood: 'Nocturne', rootMidi: 64, mode: 'minor' },
+  { id: 'f-major', name: 'Fa Majeur', mood: 'Doux', rootMidi: 53, mode: 'major', useFlats: true },
+  { id: 'c-minor', name: 'Do Mineur', mood: 'Profond', rootMidi: 60, mode: 'minor', useFlats: true },
+  { id: 'd-major', name: 'Ré Majeur', mood: 'Énergique', rootMidi: 62, mode: 'major' },
+];
+
+const MAJOR_INTERVALS = [0, 2, 4, 5, 7, 9, 11, 12];
+const MINOR_INTERVALS = [0, 2, 3, 5, 7, 8, 10, 12];
+
+const MAJOR_CHORD_SPECS: Array<{ degree: number; quality: 'maj' | 'min'; roman: string }> = [
+  { degree: 0, quality: 'maj', roman: 'I' },
+  { degree: 1, quality: 'min', roman: 'ii' },
+  { degree: 2, quality: 'min', roman: 'iii' },
+  { degree: 3, quality: 'maj', roman: 'IV' },
+  { degree: 4, quality: 'maj', roman: 'V' },
+  { degree: 5, quality: 'min', roman: 'vi' },
+];
+
+const MINOR_CHORD_SPECS: Array<{ degree: number; quality: 'maj' | 'min'; roman: string }> = [
+  { degree: 0, quality: 'min', roman: 'i' },
+  { degree: 2, quality: 'maj', roman: 'III' },
+  { degree: 3, quality: 'min', roman: 'iv' },
+  { degree: 4, quality: 'min', roman: 'v' },
+  { degree: 5, quality: 'maj', roman: 'VI' },
+  { degree: 6, quality: 'maj', roman: 'VII' },
+];
+
+function buildScale(bp: ScaleBlueprint): ScaleDefinition {
+  const intervals = bp.mode === 'major' ? MAJOR_INTERVALS : MINOR_INTERVALS;
+  const chordSpecs = bp.mode === 'major' ? MAJOR_CHORD_SPECS : MINOR_CHORD_SPECS;
+
+  const chords: ChordSlot[] = chordSpecs.map((spec, index) => {
+    const keySlot = CHORD_KEY_SLOTS[index];
+    const semitoneOffset = intervals[spec.degree];
+    let chordRoot = bp.rootMidi + semitoneOffset;
+    while (chordRoot >= 60) chordRoot -= 12;
+    while (chordRoot < 48) chordRoot += 12;
+
+    const third = spec.quality === 'maj' ? 4 : 3;
+    const fifth = 7;
+
+    const notes = [
+      midiToNote(chordRoot),
+      midiToNote(chordRoot + fifth),
+      midiToNote(chordRoot + 12),
+      midiToNote(chordRoot + 12 + third),
+    ];
+
+    // Soprano high-G ukulele voicing right in the authentic C4..C5 sweet spot!
+    let ukeRoot = chordRoot + 12;
+    while (ukeRoot > 67) ukeRoot -= 12;
+    while (ukeRoot < 60) ukeRoot += 12;
+    const ukuleleNotes = [
+      midiToNote(ukeRoot + fifth), // High re-entrant top string
+      midiToNote(ukeRoot),
+      midiToNote(ukeRoot + third),
+      midiToNote(ukeRoot + 12),
+    ];
+
+    const rawClass = midiToNoteClass(chordRoot);
+    const displayRoot = bp.useFlats && FLAT_DISPLAY_SYMBOLS[rawClass] ? FLAT_DISPLAY_SYMBOLS[rawClass] : rawClass;
+    const frenchRoot = FRENCH_NOTES[rawClass] || displayRoot;
+    const symbol = spec.quality === 'min' ? `${displayRoot}m` : displayRoot;
+    const frenchName = spec.quality === 'min' ? `${frenchRoot} Mineur` : `${frenchRoot} Majeur`;
+    const shortFrench = spec.quality === 'min' ? `${frenchRoot} min` : `${frenchRoot} maj`;
+
+    return {
+      index,
+      code: keySlot.code,
+      qwertyLabel: keySlot.qwerty,
+      azertyLabel: keySlot.azerty,
+      symbol,
+      frenchName,
+      shortFrench,
+      roman: spec.roman,
+      notes,
+      ukuleleNotes,
+    };
+  });
+
+  let melodyRoot = bp.rootMidi;
+  while (melodyRoot < 57) melodyRoot += 12;
+  while (melodyRoot > 67) melodyRoot -= 12;
+
+  const melody: MelodySlot[] = intervals.map((semitones, index) => {
+    const keySlot = MELODY_KEY_SLOTS[index];
+    const midi = melodyRoot + semitones;
+    const noteClass = midiToNoteClass(midi);
+    return {
+      index,
+      code: keySlot.code,
+      qwertyLabel: keySlot.qwerty,
+      azertyLabel: keySlot.azerty,
+      note: midiToNote(midi),
+      frenchLabel: FRENCH_NOTES[noteClass] || noteClass,
+      degree: index + 1,
+    };
+  });
+
+  return {
+    id: bp.id,
+    name: bp.name,
+    mood: bp.mood,
+    rootFrench: FRENCH_NOTES[midiToNoteClass(bp.rootMidi)] || 'Do',
+    chords,
+    melody,
+  };
+}
+
+export const SCALES: ScaleDefinition[] = SCALE_BLUEPRINTS.map(buildScale);
+
+export function getScaleById(scaleId: string): ScaleDefinition {
+  return SCALES.find((s) => s.id === scaleId) ?? SCALES[0];
+}
+
+export function getInstrumentById(id: InstrumentId): InstrumentConfig {
+  return INSTRUMENTS.find((i) => i.id === id) ?? INSTRUMENTS[0];
+}
+
+export const PRESET_GROOVES: PresetGroove[] = [
+  {
+    id: 'lofi-melancolique',
+    name: 'Doux et Mélancolique',
+    style: 'Calme · 86 BPM',
+    bpm: 86,
+    scaleId: 'a-minor',
+    events: [
+      { step: 0, instrument: 'drums', type: 'drum', notes: ['kick'], label: 'Grosse c.', fullLabel: 'Grosse caisse', duration: '16n' },
+      { step: 4, instrument: 'drums', type: 'drum', notes: ['snare'], label: 'Caisse cl.', fullLabel: 'Caisse claire', duration: '16n' },
+      { step: 7, instrument: 'drums', type: 'drum', notes: ['kick'], label: 'Grosse c.', fullLabel: 'Grosse caisse', duration: '16n' },
+      { step: 10, instrument: 'drums', type: 'drum', notes: ['kick'], label: 'Grosse c.', fullLabel: 'Grosse caisse', duration: '16n' },
+      { step: 12, instrument: 'drums', type: 'drum', notes: ['snare'], label: 'Caisse cl.', fullLabel: 'Caisse claire', duration: '16n' },
+      { step: 0, instrument: 'drums', type: 'drum', notes: ['hihat'], label: 'Charley', fullLabel: 'Charley fermé', duration: '16n' },
+      { step: 2, instrument: 'drums', type: 'drum', notes: ['hihat'], label: 'Charley', fullLabel: 'Charley fermé', duration: '16n' },
+      { step: 4, instrument: 'drums', type: 'drum', notes: ['hihat'], label: 'Charley', fullLabel: 'Charley fermé', duration: '16n' },
+      { step: 6, instrument: 'drums', type: 'drum', notes: ['openhat'], label: 'Ch. ouvert', fullLabel: 'Charley ouvert', duration: '16n' },
+      { step: 8, instrument: 'drums', type: 'drum', notes: ['hihat'], label: 'Charley', fullLabel: 'Charley fermé', duration: '16n' },
+      { step: 10, instrument: 'drums', type: 'drum', notes: ['hihat'], label: 'Charley', fullLabel: 'Charley fermé', duration: '16n' },
+      { step: 12, instrument: 'drums', type: 'drum', notes: ['hihat'], label: 'Charley', fullLabel: 'Charley fermé', duration: '16n' },
+      { step: 14, instrument: 'drums', type: 'drum', notes: ['hihat'], label: 'Charley', fullLabel: 'Charley fermé', duration: '16n' },
+      { step: 0, instrument: 'piano', type: 'chord', notes: ['A2', 'E3', 'A3', 'C4'], label: 'Am', fullLabel: 'Am — La Mineur', duration: '2n' },
+      { step: 4, instrument: 'piano', type: 'chord', notes: ['F3', 'C4', 'F4', 'A4'], label: 'F', fullLabel: 'F — Fa Majeur', duration: '2n' },
+      { step: 8, instrument: 'piano', type: 'chord', notes: ['C3', 'G3', 'C4', 'E4'], label: 'C', fullLabel: 'C — Do Majeur', duration: '2n' },
+      { step: 12, instrument: 'piano', type: 'chord', notes: ['G3', 'D4', 'G4', 'B4'], label: 'G', fullLabel: 'G — Sol Majeur', duration: '2n' },
+    ],
+  },
+  {
+    id: 'ile-ukulele',
+    name: 'Soleil Ukulélé',
+    style: 'Acoustique · 110 BPM',
+    bpm: 110,
+    scaleId: 'c-major',
+    events: [
+      { step: 0, instrument: 'drums', type: 'drum', notes: ['kick'], label: 'Grosse c.', fullLabel: 'Grosse caisse', duration: '16n' },
+      { step: 6, instrument: 'drums', type: 'drum', notes: ['perc'], label: 'Percu', fullLabel: 'Percussion', duration: '16n' },
+      { step: 8, instrument: 'drums', type: 'drum', notes: ['kick'], label: 'Grosse c.', fullLabel: 'Grosse caisse', duration: '16n' },
+      { step: 12, instrument: 'drums', type: 'drum', notes: ['clap'], label: 'Claquement', fullLabel: 'Claquement', duration: '16n' },
+      { step: 2, instrument: 'drums', type: 'drum', notes: ['hihat'], label: 'Charley', fullLabel: 'Charley fermé', duration: '16n' },
+      { step: 10, instrument: 'drums', type: 'drum', notes: ['hihat'], label: 'Charley', fullLabel: 'Charley fermé', duration: '16n' },
+      { step: 0, instrument: 'ukulele', type: 'chord', notes: ['G4', 'C4', 'E4', 'C5'], label: 'C', fullLabel: 'C — Do Majeur', duration: '4n' },
+      { step: 3, instrument: 'ukulele', type: 'chord', notes: ['G4', 'C4', 'E4', 'C5'], label: 'C', fullLabel: 'C — Do Majeur', duration: '8n' },
+      { step: 4, instrument: 'ukulele', type: 'chord', notes: ['G4', 'B4', 'D4', 'G4'], label: 'G', fullLabel: 'G — Sol Majeur', duration: '4n' },
+      { step: 8, instrument: 'ukulele', type: 'chord', notes: ['G4', 'C4', 'E4', 'A4'], label: 'Am', fullLabel: 'Am — La Mineur', duration: '4n' },
+      { step: 12, instrument: 'ukulele', type: 'chord', notes: ['A4', 'C4', 'F4', 'A4'], label: 'F', fullLabel: 'F — Fa Majeur', duration: '4n' },
+    ],
+  },
+  {
+    id: 'cinema-cordes',
+    name: 'Cinéma Violoncelle & Violon',
+    style: 'Émotif · 84 BPM',
+    bpm: 84,
+    scaleId: 'd-minor',
+    events: [
+      { step: 0, instrument: 'drums', type: 'drum', notes: ['kick'], label: 'Grosse c.', fullLabel: 'Grosse caisse', duration: '16n' },
+      { step: 8, instrument: 'drums', type: 'drum', notes: ['tomLow'], label: 'Tom grave', fullLabel: 'Tom grave', duration: '16n' },
+      { step: 12, instrument: 'drums', type: 'drum', notes: ['snare'], label: 'Caisse cl.', fullLabel: 'Caisse claire', duration: '16n' },
+      { step: 0, instrument: 'cello', type: 'note', notes: ['D2'], label: 'Ré', fullLabel: 'Ré — Violoncelle', duration: '1n' },
+      { step: 8, instrument: 'cello', type: 'note', notes: ['A#1'], label: 'Sib', fullLabel: 'Sib — Violoncelle', duration: '1n' },
+      { step: 0, instrument: 'violin', type: 'note', notes: ['A4'], label: 'La', fullLabel: 'La — Violon', duration: '2n' },
+      { step: 8, instrument: 'violin', type: 'note', notes: ['F4'], label: 'Fa', fullLabel: 'Fa — Violon', duration: '2n' },
+    ],
+  },
+  {
+    id: 'kalimba-zen',
+    name: 'Kalimba & Nappe',
+    style: 'Doux · 94 BPM',
+    bpm: 94,
+    scaleId: 'g-major',
+    events: [
+      { step: 0, instrument: 'drums', type: 'drum', notes: ['kick'], label: 'Grosse c.', fullLabel: 'Grosse caisse', duration: '16n' },
+      { step: 8, instrument: 'drums', type: 'drum', notes: ['perc'], label: 'Percu', fullLabel: 'Percussion', duration: '16n' },
+      { step: 0, instrument: 'synth_pad', type: 'chord', notes: ['G3', 'D4', 'G4', 'B4'], label: 'G', fullLabel: 'G — Sol Majeur', duration: '1n' },
+      { step: 8, instrument: 'synth_pad', type: 'chord', notes: ['E3', 'B3', 'E4', 'G4'], label: 'Em', fullLabel: 'Em — Mi Mineur', duration: '1n' },
+      { step: 0, instrument: 'kalimba', type: 'note', notes: ['G4'], label: 'Sol', fullLabel: 'Sol — Kalimba', duration: '4n' },
+      { step: 3, instrument: 'kalimba', type: 'note', notes: ['B4'], label: 'Si', fullLabel: 'Si — Kalimba', duration: '4n' },
+      { step: 6, instrument: 'kalimba', type: 'note', notes: ['D5'], label: 'Ré', fullLabel: 'Ré — Kalimba', duration: '4n' },
+      { step: 10, instrument: 'kalimba', type: 'note', notes: ['E5'], label: 'Mi', fullLabel: 'Mi — Kalimba', duration: '4n' },
+      { step: 13, instrument: 'kalimba', type: 'note', notes: ['D5'], label: 'Ré', fullLabel: 'Ré — Kalimba', duration: '4n' },
+    ],
+  },
+  {
+    id: 'electro-synthe',
+    name: 'Synthétiseur & Cuivres',
+    style: 'Électro · 118 BPM',
+    bpm: 118,
+    scaleId: 'e-minor',
+    events: [
+      { step: 0, instrument: 'drums', type: 'drum', notes: ['kick'], label: 'Grosse c.', fullLabel: 'Grosse caisse', duration: '16n' },
+      { step: 4, instrument: 'drums', type: 'drum', notes: ['kick'], label: 'Grosse c.', fullLabel: 'Grosse caisse', duration: '16n' },
+      { step: 4, instrument: 'drums', type: 'drum', notes: ['clap'], label: 'Claquement', fullLabel: 'Claquement', duration: '16n' },
+      { step: 8, instrument: 'drums', type: 'drum', notes: ['kick'], label: 'Grosse c.', fullLabel: 'Grosse caisse', duration: '16n' },
+      { step: 12, instrument: 'drums', type: 'drum', notes: ['kick'], label: 'Grosse c.', fullLabel: 'Grosse caisse', duration: '16n' },
+      { step: 12, instrument: 'drums', type: 'drum', notes: ['clap'], label: 'Claquement', fullLabel: 'Claquement', duration: '16n' },
+      { step: 2, instrument: 'drums', type: 'drum', notes: ['openhat'], label: 'Ch. ouvert', fullLabel: 'Charley ouvert', duration: '16n' },
+      { step: 6, instrument: 'drums', type: 'drum', notes: ['openhat'], label: 'Ch. ouvert', fullLabel: 'Charley ouvert', duration: '16n' },
+      { step: 10, instrument: 'drums', type: 'drum', notes: ['openhat'], label: 'Ch. ouvert', fullLabel: 'Charley ouvert', duration: '16n' },
+      { step: 14, instrument: 'drums', type: 'drum', notes: ['openhat'], label: 'Ch. ouvert', fullLabel: 'Charley ouvert', duration: '16n' },
+      { step: 0, instrument: 'synth_bass', type: 'note', notes: ['E2'], label: 'Mi', fullLabel: 'Mi — Basse Synthé', duration: '8n' },
+      { step: 4, instrument: 'synth_bass', type: 'note', notes: ['E2'], label: 'Mi', fullLabel: 'Mi — Basse Synthé', duration: '8n' },
+      { step: 8, instrument: 'synth_bass', type: 'note', notes: ['C2'], label: 'Do', fullLabel: 'Do — Basse Synthé', duration: '8n' },
+      { step: 12, instrument: 'synth_bass', type: 'note', notes: ['D2'], label: 'Ré', fullLabel: 'Ré — Basse Synthé', duration: '8n' },
+      { step: 0, instrument: 'stylophone', type: 'note', notes: ['E4'], label: 'Mi', fullLabel: 'Mi — Stylophone', duration: '8n' },
+      { step: 3, instrument: 'stylophone', type: 'note', notes: ['G4'], label: 'Sol', fullLabel: 'Sol — Stylophone', duration: '8n' },
+      { step: 6, instrument: 'stylophone', type: 'note', notes: ['B4'], label: 'Si', fullLabel: 'Si — Stylophone', duration: '8n' },
+    ],
+  },
+];

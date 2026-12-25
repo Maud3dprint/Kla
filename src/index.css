@@ -1,0 +1,104 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: #d8e0e8;
+    color: #17212e;
+    font-family: var(--font-sans);
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tactile studio fader styled for luminous matte slate chassis */
+input[type='range'].hardware-fader {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type='range'].hardware-fader::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: #c5d0dc;
+  border: 1px solid #aebdcb;
+}
+
+input[type='range'].hardware-fader::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 22px;
+  margin-top: -9px;
+  border-radius: 5px;
+  background: #1e293b;
+  border: 2px solid #eef2f6;
+  box-shadow: 0 2px 5px rgba(23, 33, 46, 0.28);
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1), background-color 120ms ease;
+}
+
+input[type='range'].hardware-fader:active::-webkit-slider-thumb {
+  background: #0284c7;
+  transform: scale(1.08);
+}
+
+input[type='range'].hardware-fader::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: #c5d0dc;
+  border: 1px solid #aebdcb;
+}
+
+input[type='range'].hardware-fader::-moz-range-thumb {
+  width: 16px;
+  height: 22px;
+  border-radius: 5px;
+  background: #1e293b;
+  border: 2px solid #eef2f6;
+  box-shadow: 0 2px 5px rgba(23, 33, 46, 0.28);
+}
+
+/* Safe area padding for notched phones in landscape */
+.safe-pad {
+  padding-left: max(0.5rem, env(safe-area-inset-left));
+  padding-right: max(0.5rem, env(safe-area-inset-right));
+  padding-top: max(0.375rem, env(safe-area-inset-top));
+  padding-bottom: max(0.375rem, env(safe-area-inset-bottom));
+}
+
+@media (max-height: 500px) {
+  .safe-pad {
+    padding-top: max(0.2rem, env(safe-area-inset-top));
+    padding-bottom: max(0.2rem, env(safe-area-inset-bottom));
+  }
+
+  input[type='range'].hardware-fader::-webkit-slider-thumb {
+    width: 14px;
+    height: 17px;
+    margin-top: -6px;
+  }
+
+  input[type='range'].hardware-fader::-moz-range-thumb {
+    width: 14px;
+    height: 17px;
+  }
+}
