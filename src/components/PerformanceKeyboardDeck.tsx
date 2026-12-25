@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { ChevronDown, ChevronUp, Mic } from 'lucide-react';
 import {
   ARP_MODES,
@@ -7,6 +7,7 @@ import {
   DRUM_PADS,
   getContrastText,
   getInstrumentById,
+  TECHNO_PADS,
   transposeNote,
 } from '../data/musicTheory';
 import {
@@ -19,6 +20,7 @@ import {
   KeyboardLayout,
   MelodySlot,
   ScaleDefinition,
+  TechnoPadId,
 } from '../types/music';
 
 interface PerformanceKeyboardDeckProps {
@@ -41,6 +43,8 @@ interface PerformanceKeyboardDeckProps {
   onReleaseMelody: (slot: MelodySlot) => void;
   onTriggerDrum: (padId: DrumPadId, code: string) => void;
   onTriggerDrumCombo: (index: number, code: string) => void;
+  onTriggerTechno: (padId: TechnoPadId, code: string) => void;
+  onTriggerTechnoCombo: (index: number, code: string) => void;
 }
 
 const DRUM_COMBO_PADS = [
@@ -50,6 +54,15 @@ const DRUM_COMBO_PADS = [
   { label: 'Charley double', sub: 'Fermé + Ouvert' },
   { label: 'Descente toms', sub: 'Aigu + Grave' },
   { label: 'Accent percu', sub: 'Percu + Claq.' },
+];
+
+const TECHNO_COMBO_PADS = [
+  { label: 'Boum + Hat', sub: '909 + Hat Techno' },
+  { label: 'Boum + Clap', sub: '909 + Clap Club' },
+  { label: 'Hard + Rumble', sub: 'Rave + Sub Berlin' },
+  { label: 'Double Boum', sub: '909 + Sub Bass' },
+  { label: 'Acid Drop', sub: 'Boum + Laser 303' },
+  { label: 'Club Ride', sub: 'Hard + Ride 909' },
 ];
 
 const SAMPLER_SPEED_PRESETS = [
@@ -80,8 +93,11 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
   onReleaseMelody,
   onTriggerDrum,
   onTriggerDrumCombo,
+  onTriggerTechno,
+  onTriggerTechnoCombo,
 }) => {
   const isDrums = activeInstrument === 'drums';
+  const isTechno = activeInstrument === 'techno_kick';
   const isSampler = activeInstrument === 'sampler';
   const isStylo = activeInstrument === 'stylophone';
   const instInfo = getInstrumentById(activeInstrument);
@@ -92,25 +108,50 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
 
   const lastGlissandoIdx = useRef<number | null>(null);
   const pointerDownOnMelody = useRef(false);
+  const scaleMelodyRef = useRef(scale.melody);
+  const releaseMelodyRef = useRef(onReleaseMelody);
+  scaleMelodyRef.current = scale.melody;
+  releaseMelodyRef.current = onReleaseMelody;
+
+  // Sécurité tactile : relâcher proprement même si le doigt sort du bouton avant de se lever
+  useEffect(() => {
+    const releaseActiveTouch = () => {
+      if (!pointerDownOnMelody.current) return;
+      if (lastGlissandoIdx.current !== null) {
+        const slot = scaleMelodyRef.current[lastGlissandoIdx.current];
+        if (slot) releaseMelodyRef.current(slot);
+      }
+      pointerDownOnMelody.current = false;
+      lastGlissandoIdx.current = null;
+    };
+    window.addEventListener('pointerup', releaseActiveTouch);
+    window.addEventListener('pointercancel', releaseActiveTouch);
+    return () => {
+      window.removeEventListener('pointerup', releaseActiveTouch);
+      window.removeEventListener('pointercancel', releaseActiveTouch);
+    };
+  }, []);
 
   const chordKeysText = keyboardLayout === 'qwerty' ? 'Q W E R T Y' : 'A Z E R T Y';
   const melodyKeysText = keyboardLayout === 'qwerty' ? 'A S D F G H J K' : 'Q S D F G H J K';
 
   const handleMelodyPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!pointerDownOnMelody.current || isDrums || isSampler) return;
+    if (!pointerDownOnMelody.current || isDrums || isTechno || isSampler) return;
     const el = document.elementFromPoint(e.clientX, e.clientY);
     const btn = el?.closest('[data-melody-index]') as HTMLElement | null;
     if (!btn) return;
     const idx = Number(btn.dataset.melodyIndex);
     if (!Number.isNaN(idx) && idx !== lastGlissandoIdx.current) {
-      if (lastGlissandoIdx.current !== null && !isStylo) {
-        const prevSlot = scale.melody[lastGlissandoIdx.current];
-        if (prevSlot) onReleaseMelody(prevSlot);
-      }
+      const prevIdx = lastGlissandoIdx.current;
       lastGlissandoIdx.current = idx;
-      const slot = scale.melody[idx];
-      if (slot) {
-        onPressMelody(slot);
+      const nextSlot = scale.melody[idx];
+      if (nextSlot) {
+        onPressMelody(nextSlot);
+      }
+      // Relâcher l'ancienne touche APRÈS l'attaque de la suivante : garde le glissé fluide sans jamais bloquer une note
+      if (prevIdx !== null) {
+        const prevSlot = scale.melody[prevIdx];
+        if (prevSlot) onReleaseMelody(prevSlot);
       }
     }
   };
@@ -120,16 +161,18 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
       aria-label="Clavier pour jouer les accords et la mélodie"
       className="flex-1 min-h-0 flex flex-col gap-1.5 [@media(max-height:540px)]:gap-1 overflow-hidden"
     >
-      {/* Ligne du haut : 6 Accords (ou Rythmes doubles / Effets vitesse Bruitages) */}
+      {/* Ligne du haut : 6 Accords (ou Rythmes doubles / Combos Techno / Effets vitesse Bruitages) */}
       <div className="flex-1 min-h-0 flex flex-col gap-1 [@media(max-height:540px)]:gap-0.5 overflow-hidden">
         <div className="shrink-0 flex items-center justify-between gap-1.5 px-0.5 flex-nowrap">
           <span className="text-[11px] [@media(max-height:540px)]:text-[10px] font-bold text-[#334155] flex items-center gap-1.5 truncate">
             <span className="truncate">
               {isDrums
                 ? `3. Rythmes (${chordKeysText})`
-                : isSampler
-                  ? `3. Vitesse & Micro (${chordKeysText})`
-                  : `3. Accords (${chordKeysText})`}
+                : isTechno
+                  ? `3. Combos Techno (${chordKeysText})`
+                  : isSampler
+                    ? `3. Vitesse & Micro (${chordKeysText})`
+                    : `3. Accords (${chordKeysText})`}
             </span>
             <span
               className="px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded text-[10px] font-bold shrink-0"
@@ -140,7 +183,7 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
           </span>
 
           {/* Mode Arpégiateur / Rythme automatique pour les accords (touche V) */}
-          {!isDrums && !isSampler && (
+          {!isDrums && !isTechno && !isSampler && (
             <div
               className="flex items-center gap-0.5 bg-[#E6ECF2] p-0.5 rounded-lg border border-[#BDCAD7] shrink-0"
               title="Changer le mode Arpégiateur au clavier (touche V)"
@@ -248,9 +291,9 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                   </button>
                 );
               })
-            : isDrums
+            : isDrums || isTechno
               ? CHORD_KEY_SLOTS.map((slot, index) => {
-                  const combo = DRUM_COMBO_PADS[index];
+                  const combo = isTechno ? TECHNO_COMBO_PADS[index] : DRUM_COMBO_PADS[index];
                   const isPressed = pressedCodes.has(slot.code);
                   const keyLegend = keyboardLayout === 'qwerty' ? slot.qwerty : slot.azerty;
 
@@ -260,7 +303,11 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                       type="button"
                       onPointerDown={(e) => {
                         e.preventDefault();
-                        onTriggerDrumCombo(index, slot.code);
+                        if (isTechno) {
+                          onTriggerTechnoCombo(index, slot.code);
+                        } else {
+                          onTriggerDrumCombo(index, slot.code);
+                        }
                       }}
                       style={
                         isPressed
@@ -379,9 +426,11 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
           <span className="text-[11px] [@media(max-height:540px)]:text-[10px] font-bold text-[#334155]">
             {isDrums
               ? `4. Batterie (${melodyKeysText})`
-              : isSampler
-                ? `4. Bruitages (${melodyKeysText})`
-                : `4. Mélodie (${melodyKeysText})`}
+              : isTechno
+                ? `4. Techno Boum-Boum (${melodyKeysText})`
+                : isSampler
+                  ? `4. Bruitages (${melodyKeysText})`
+                  : `4. Mélodie (${melodyKeysText})`}
           </span>
           {isStylo && (
             <span className="text-[10px] font-semibold text-[#17212E] hidden sm:inline landscape-hide">
@@ -396,7 +445,7 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
         </div>
 
         <div className="flex-1 min-h-0 flex items-stretch gap-1.5 [@media(max-height:540px)]:gap-1 overflow-hidden">
-          {!isDrums && !isSampler && (
+          {!isDrums && !isTechno && !isSampler && (
             <div className="w-12 [@media(max-height:540px)]:w-10 shrink-0 min-h-0 overflow-hidden bg-[#E6ECF2] border border-[#BDCAD7] rounded-xl [@media(max-height:540px)]:rounded-lg p-1 [@media(max-height:540px)]:p-0.5 flex flex-col items-center justify-between gap-0.5">
               <button
                 type="button"
@@ -527,8 +576,8 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                     </button>
                   );
                 })
-              : isDrums
-                ? DRUM_PADS.map((pad) => {
+              : isDrums || isTechno
+                ? (isTechno ? TECHNO_PADS : DRUM_PADS).map((pad) => {
                     const isPressed = pressedCodes.has(pad.code);
                     const keyLegend = keyboardLayout === 'qwerty' ? pad.qwertyLabel : pad.azertyLabel;
 
@@ -538,7 +587,11 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                         type="button"
                         onPointerDown={(e) => {
                           e.preventDefault();
-                          onTriggerDrum(pad.id, pad.code);
+                          if (isTechno) {
+                            onTriggerTechno(pad.id as TechnoPadId, pad.code);
+                          } else {
+                            onTriggerDrum(pad.id as DrumPadId, pad.code);
+                          }
                         }}
                         style={
                           isPressed

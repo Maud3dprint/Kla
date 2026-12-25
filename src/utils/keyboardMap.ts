@@ -57,6 +57,7 @@ const KEY_LEGENDS: Record<string, KeyLegendPair> = {
   Period: { qwerty: '.', azerty: ':' },
   Semicolon: { qwerty: ';', azerty: 'M' },
   Quote: { qwerty: "'", azerty: 'ù' },
+  Slash: { qwerty: '/', azerty: '!' },
   ArrowLeft: { qwerty: '←', azerty: '←' },
   ArrowRight: { qwerty: '→', azerty: '→' },
   ArrowUp: { qwerty: '↑', azerty: '↑' },

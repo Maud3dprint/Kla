@@ -1,8 +1,18 @@
 import React from 'react';
-import { ArrowLeftRight, Loader2, Music2, Trash2, Volume2, VolumeX } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  Loader2,
+  Minus,
+  Music2,
+  Plus,
+  Sparkles,
+  Trash2,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { SampleStatusMap } from '../audio/AudioEngine';
 import { getContrastText, getInstrumentById, INSTRUMENTS } from '../data/musicTheory';
-import { InstrumentId, KeyboardLayout } from '../types/music';
+import { InstrumentId, KeyboardLayout, TrackFxSettings } from '../types/music';
 import { getKeyLabel } from '../utils/keyboardMap';
 
 interface InstrumentTrackDeckProps {
@@ -17,6 +27,11 @@ interface InstrumentTrackDeckProps {
   mutedTracks: Partial<Record<InstrumentId, boolean>>;
   onToggleMute: (id: InstrumentId) => void;
   onClearTrack: (id: InstrumentId) => void;
+  activeVolume: number;
+  onChangeActiveVolume: (volume: number) => void;
+  activeTrackFx: TrackFxSettings;
+  onChangeActiveTrackFx: (next: TrackFxSettings) => void;
+  onOpenInstrumentFx: () => void;
   styloGlide: boolean;
   onToggleStyloGlide: () => void;
   styloVibrato: boolean;
@@ -35,35 +50,48 @@ export const InstrumentTrackDeck: React.FC<InstrumentTrackDeckProps> = ({
   mutedTracks,
   onToggleMute,
   onClearTrack,
+  activeVolume,
+  onChangeActiveVolume,
+  activeTrackFx,
+  onChangeActiveTrackFx,
+  onOpenInstrumentFx,
   styloGlide,
   onToggleStyloGlide,
   styloVibrato,
   onToggleStyloVibrato,
 }) => {
   const activeCfg = getInstrumentById(activeInstrument);
-  const activeContrast = getContrastText(activeCfg.accentColor);
+  const activeColor = activeCfg.accentColor;
+  const activeContrast = getContrastText(activeColor);
   const kMute = getKeyLabel('KeyN', keyboardLayout);
-  const kBracketL = getKeyLabel('BracketLeft', keyboardLayout);
-  const kBracketR = getKeyLabel('BracketRight', keyboardLayout);
+  const kSlash = getKeyLabel('Slash', keyboardLayout);
+
+  const echoOn = activeTrackFx.echo > 0;
+  const chorusOn = activeTrackFx.chorus > 0;
+  const driveOn = activeTrackFx.drive > 0;
+  const softOn = activeTrackFx.tone < 75;
+  const activeFxCount =
+    (echoOn ? 1 : 0) + (chorusOn ? 1 : 0) + (driveOn ? 1 : 0) + (softOn ? 1 : 0);
 
   return (
     <section aria-label="Choix de l'instrument" className="shrink-0 flex flex-col gap-1 [@media(max-height:540px)]:gap-0.5">
-      <div className="flex items-center justify-between gap-2 px-0.5 flex-nowrap">
-        <div className="flex items-center gap-1.5 min-w-0">
+      <div className="flex items-center justify-between gap-1.5 px-0.5 flex-nowrap min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0 shrink-0">
           <span className="text-[11px] [@media(max-height:540px)]:text-[10px] font-bold text-[#334155] whitespace-nowrap">
-            1. Instruments <span className="landscape-hide">rapides (touches 1 à 6)</span>
+            1. <span className="landscape-hide">Instruments</span>
+            <span className="hidden [@media(max-height:540px)]:inline">Instr.</span>
           </span>
           <button
             type="button"
             onClick={() => onOpenLibraryForSlot(activeSlotIndex)}
-            title="Ouvrir la bibliothèque des 29 vrais instruments (touche 7)"
-            style={{ borderColor: activeCfg.accentColor }}
+            title={`Ouvrir la bibliothèque des ${INSTRUMENTS.length} vrais instruments (touche 7)`}
+            style={{ borderColor: activeColor }}
             className="flex items-center gap-1 px-2 [@media(max-height:540px)]:px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded-md bg-[#EFF3F7] hover:bg-[#DFE7EF] border text-[11px] [@media(max-height:540px)]:text-[10px] font-semibold text-[#17212E] transition-colors whitespace-nowrap cursor-pointer"
           >
             <Music2
               className="w-3 h-3"
               style={{
-                color: activeContrast === '#17212E' ? '#B45309' : activeCfg.accentColor,
+                color: activeContrast === '#17212E' ? '#B45309' : activeColor,
               }}
             />
             <span>{INSTRUMENTS.length} sons</span>
@@ -71,66 +99,193 @@ export const InstrumentTrackDeck: React.FC<InstrumentTrackDeckProps> = ({
               7
             </kbd>
           </button>
-
-          <span className="text-[10px] font-medium text-[#475569] hidden lg:inline landscape-hide">
-            Gamme :{' '}
-            <kbd className="font-mono-tabular font-bold px-1 rounded bg-[#E6ECF2] border border-[#BDCAD7] text-[#17212E]">
-              {kBracketL}
-            </kbd>{' '}
-            <kbd className="font-mono-tabular font-bold px-1 rounded bg-[#E6ECF2] border border-[#BDCAD7] text-[#17212E]">
-              {kBracketR}
-            </kbd>
-            {' · '}Muet :{' '}
-            <kbd className="font-mono-tabular font-bold px-1 rounded bg-[#E6ECF2] border border-[#BDCAD7] text-[#17212E]">
-              {kMute}
-            </kbd>
-          </span>
         </div>
 
-        {activeInstrument === 'stylophone' && (
-          <div className="flex items-center gap-1 shrink-0">
+        {/* Barre directe de Volume & Effets pour l'instrument sélectionné */}
+        <div className="flex items-center gap-1 min-w-0 overflow-x-auto">
+          {/* Volume direct de l'instrument cliqué (Shift + ↓ / ↑) */}
+          <div
+            className="flex items-center gap-1 bg-[#EFF3F7] border rounded-md px-1.5 py-0.5 [@media(max-height:540px)]:py-0 shrink-0"
+            style={{ borderColor: `${activeColor}90` }}
+            title={`Volume de ${activeCfg.name} (clavier : Shift + ↓ / ↑)`}
+          >
+            <span
+              className="w-2 h-2 rounded-full shrink-0"
+              style={{ backgroundColor: activeColor }}
+              aria-hidden="true"
+            />
+            <span className="text-[10px] font-bold text-[#17212E] hidden sm:inline landscape-hide">
+              {activeCfg.shortName}
+            </span>
             <button
               type="button"
-              onClick={onToggleStyloGlide}
-              title="Faire glisser les notes entre elles (touche O)"
-              style={
-                styloGlide
-                  ? { backgroundColor: activeCfg.accentColor, color: activeContrast }
-                  : undefined
-              }
-              className={`flex items-center gap-1 px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded text-[10px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                styloGlide
-                  ? ''
-                  : 'bg-[#EFF3F7] text-[#475569] border border-[#BDCAD7] hover:text-[#17212E]'
-              }`}
+              onClick={() => onChangeActiveVolume(Math.max(0, activeVolume - 10))}
+              aria-label={`Baisser le volume de ${activeCfg.name}`}
+              title="Baisser le son (Shift + ↓)"
+              className="w-4 h-4 rounded bg-[#E6ECF2] hover:bg-[#D5DFE9] border border-[#BDCAD7] flex items-center justify-center text-[#17212E] cursor-pointer shrink-0"
             >
-              <span>Glissé {styloGlide ? 'Oui' : 'Non'}</span>
-              <kbd className="font-mono-tabular text-[8px] font-bold px-0.5 rounded bg-black/15">
-                O
-              </kbd>
+              <Minus className="w-2.5 h-2.5" />
             </button>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={activeVolume}
+              onChange={(e) => onChangeActiveVolume(Number(e.target.value))}
+              aria-label={`Volume ${activeCfg.name}`}
+              className="hardware-fader w-14 sm:w-20 [@media(max-height:540px)]:w-14"
+            />
             <button
               type="button"
-              onClick={onToggleStyloVibrato}
-              title="Activer le vibrato rétro du Stylophone (touche P)"
-              style={
-                styloVibrato
-                  ? { backgroundColor: activeCfg.accentColor, color: activeContrast }
-                  : undefined
-              }
-              className={`flex items-center gap-1 px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded text-[10px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                styloVibrato
-                  ? ''
-                  : 'bg-[#EFF3F7] text-[#475569] border border-[#BDCAD7] hover:text-[#17212E]'
-              }`}
+              onClick={() => onChangeActiveVolume(Math.min(100, activeVolume + 10))}
+              aria-label={`Monter le volume de ${activeCfg.name}`}
+              title="Monter le son (Shift + ↑)"
+              className="w-4 h-4 rounded bg-[#E6ECF2] hover:bg-[#D5DFE9] border border-[#BDCAD7] flex items-center justify-center text-[#17212E] cursor-pointer shrink-0"
             >
-              <span>Vibrato {styloVibrato ? 'Oui' : 'Non'}</span>
-              <kbd className="font-mono-tabular text-[8px] font-bold px-0.5 rounded bg-black/15">
-                P
-              </kbd>
+              <Plus className="w-2.5 h-2.5" />
             </button>
+            <span className="font-mono-tabular text-[10px] font-bold text-[#17212E] w-7 text-right shrink-0">
+              {activeVolume}%
+            </span>
           </div>
-        )}
+
+          {/* 4 boutons d'effets rapides en 1 clic pour cet instrument */}
+          <button
+            type="button"
+            onClick={() =>
+              onChangeActiveTrackFx({ ...activeTrackFx, echo: echoOn ? 0 : 48 })
+            }
+            title={`Activer/couper l'Écho sur ${activeCfg.name}`}
+            style={echoOn ? { backgroundColor: activeColor, color: activeContrast } : undefined}
+            className={`px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded text-[10px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              echoOn
+                ? ''
+                : 'bg-[#EFF3F7] text-[#334155] border border-[#BDCAD7] hover:bg-[#DFE7EF]'
+            }`}
+          >
+            Écho
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              onChangeActiveTrackFx({ ...activeTrackFx, chorus: chorusOn ? 0 : 55 })
+            }
+            title={`Activer/couper le Chœur stéréo sur ${activeCfg.name}`}
+            style={chorusOn ? { backgroundColor: activeColor, color: activeContrast } : undefined}
+            className={`px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded text-[10px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              chorusOn
+                ? ''
+                : 'bg-[#EFF3F7] text-[#334155] border border-[#BDCAD7] hover:bg-[#DFE7EF]'
+            }`}
+          >
+            Chœur
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              onChangeActiveTrackFx({ ...activeTrackFx, drive: driveOn ? 0 : 45 })
+            }
+            title={`Activer/couper l'effet Rock / Saturé sur ${activeCfg.name}`}
+            style={driveOn ? { backgroundColor: activeColor, color: activeContrast } : undefined}
+            className={`px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded text-[10px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              driveOn
+                ? ''
+                : 'bg-[#EFF3F7] text-[#334155] border border-[#BDCAD7] hover:bg-[#DFE7EF]'
+            }`}
+          >
+            Rock
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              onChangeActiveTrackFx({ ...activeTrackFx, tone: softOn ? 100 : 48 })
+            }
+            title={`Adoucir le son de ${activeCfg.name} (effet feutré)`}
+            style={softOn ? { backgroundColor: activeColor, color: activeContrast } : undefined}
+            className={`px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded text-[10px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              softOn
+                ? ''
+                : 'bg-[#EFF3F7] text-[#334155] border border-[#BDCAD7] hover:bg-[#DFE7EF]'
+            }`}
+          >
+            Doux
+          </button>
+
+          {activeInstrument === 'stylophone' && (
+            <>
+              <button
+                type="button"
+                onClick={onToggleStyloGlide}
+                title="Faire glisser les notes entre elles (touche O)"
+                style={
+                  styloGlide
+                    ? { backgroundColor: activeColor, color: activeContrast }
+                    : undefined
+                }
+                className={`hidden md:flex items-center gap-0.5 px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded text-[10px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  styloGlide
+                    ? ''
+                    : 'bg-[#EFF3F7] text-[#475569] border border-[#BDCAD7] hover:text-[#17212E]'
+                }`}
+              >
+                <span>Glissé</span>
+                <kbd className="font-mono-tabular text-[8px] font-bold px-0.5 rounded bg-black/15">
+                  O
+                </kbd>
+              </button>
+              <button
+                type="button"
+                onClick={onToggleStyloVibrato}
+                title="Activer le vibrato rétro du Stylophone (touche P)"
+                style={
+                  styloVibrato
+                    ? { backgroundColor: activeColor, color: activeContrast }
+                    : undefined
+                }
+                className={`hidden md:flex items-center gap-0.5 px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded text-[10px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  styloVibrato
+                    ? ''
+                    : 'bg-[#EFF3F7] text-[#475569] border border-[#BDCAD7] hover:text-[#17212E]'
+                }`}
+              >
+                <span>Vibr.</span>
+                <kbd className="font-mono-tabular text-[8px] font-bold px-0.5 rounded bg-black/15">
+                  P
+                </kbd>
+              </button>
+            </>
+          )}
+
+          {/* Bouton ouvrant le studio complet d'effets de l'instrument (touche /) */}
+          <button
+            type="button"
+            onClick={onOpenInstrumentFx}
+            title={`Réglages fins du volume et des effets pour ${activeCfg.name} (touche ${kSlash})`}
+            style={
+              activeFxCount > 0
+                ? { borderColor: activeColor }
+                : undefined
+            }
+            className="flex items-center gap-0.5 px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded-md bg-[#17212E] hover:bg-[#273447] text-white border border-[#17212E] text-[10px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Sparkles className="w-2.5 h-2.5" />
+            <span>FX</span>
+            {activeFxCount > 0 && (
+              <span
+                className="font-mono-tabular text-[8px] font-bold px-1 rounded-full"
+                style={{ backgroundColor: activeColor, color: activeContrast }}
+              >
+                {activeFxCount}
+              </span>
+            )}
+            <kbd className="font-mono-tabular text-[8px] font-bold px-1 rounded bg-white/20 text-white">
+              {kSlash}
+            </kbd>
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-6 gap-1.5 [@media(max-height:540px)]:gap-1">

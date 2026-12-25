@@ -1,6 +1,13 @@
 import * as Tone from 'tone';
 import { getInstrumentById, INSTRUMENTS, transposeNote } from '../data/musicTheory';
-import { CustomSampleId, DrumPadId, InstrumentId } from '../types/music';
+import {
+  CustomSampleId,
+  DrumPadId,
+  InstrumentId,
+  SampleEffectPreset,
+  TechnoPadId,
+  TrackFxSettings,
+} from '../types/music';
 import { encodeStereoPcmToWav } from '../utils/wavExport';
 
 export type SampleLoadState = 'idle' | 'loading' | 'ready' | 'fallback';
@@ -33,7 +40,10 @@ const SOUNDFONT_NOTE_MAP: Record<string, string> = {
 function createInitialStatus(): SampleStatusMap {
   const map = {} as SampleStatusMap;
   for (const inst of INSTRUMENTS) {
-    map[inst.id] = inst.id === 'stylophone' || inst.id === 'sampler' ? 'ready' : 'idle';
+    map[inst.id] =
+      inst.id === 'stylophone' || inst.id === 'sampler' || inst.id === 'techno_kick'
+        ? 'ready'
+        : 'idle';
   }
   return map;
 }
@@ -58,21 +68,45 @@ class KlaSynthAudioEngine {
   private masterLimiter: Tone.Limiter | null = null;
   private waveform: Tone.Waveform | null = null;
 
-  // Per-instrument independent volume channels
-  private trackGains = new Map<InstrumentId, Tone.Gain>();
+  // Per-instrument independent FX & volume channels
+  private trackChannels = new Map<
+    InstrumentId,
+    {
+      input: Tone.Gain;
+      toneFilter: Tone.Filter;
+      drive: Tone.Distortion;
+      chorus: Tone.Chorus;
+      echo: Tone.FeedbackDelay;
+      volumeGain: Tone.Gain;
+    }
+  >();
   private trackVolumeLevels = new Map<InstrumentId, number>();
+  private trackFxSettings = new Map<InstrumentId, TrackFxSettings>();
+  private currentBpm = 92;
 
   // Dynamic on-demand real instrument samplers
   private samplers = new Map<InstrumentId, Tone.Sampler>();
   private drumPlayers: Tone.Players | null = null;
 
-  // User-recorded & imported custom sound clips (up to 8 pads)
+  // User-recorded & imported custom sound clips (up to 8 pads, normalized + reversed copies)
   private customBuffers = new Map<CustomSampleId, Tone.ToneAudioBuffer>();
+  private customReversedBuffers = new Map<CustomSampleId, Tone.ToneAudioBuffer>();
 
   // Authentic Retro Stylophone (pure Tone.js sawtooth + nasal resonance + vibrato + portamento)
   private styloMono: Tone.MonoSynth | null = null;
   private styloPoly: Tone.PolySynth | null = null;
   private styloVibrato: Tone.Vibrato | null = null;
+
+  // Club Techno Boum-Boum 909 / Hard Kick / Rumble / Acid engine
+  private techKick909: Tone.MembraneSynth | null = null;
+  private techKickClick: Tone.NoiseSynth | null = null;
+  private techHardKick: Tone.MembraneSynth | null = null;
+  private techSubBass: Tone.MembraneSynth | null = null;
+  private techRumble: Tone.NoiseSynth | null = null;
+  private techClap909: Tone.NoiseSynth | null = null;
+  private techHatOff: Tone.MetalSynth | null = null;
+  private techRide909: Tone.MetalSynth | null = null;
+  private techAcidZap: Tone.MonoSynth | null = null;
 
   // Warm zero-latency fallbacks while a newly picked instrument finishes downloading
   private fallbackPluck: Tone.PolySynth | null = null;
@@ -86,8 +120,11 @@ class KlaSynthAudioEngine {
   // Metronome
   private metroSynth: Tone.MembraneSynth | null = null;
 
-  // Track currently held live notes per key code so sustained voices hold cleanly and never stick
-  private heldNotes = new Map<string, { instrument: InstrumentId; notes: string[] }>();
+  // Track currently held live notes per key code so ALL melodic voices hold while pressed and stop on release
+  private heldNotes = new Map<
+    string,
+    { instrument: InstrumentId; notes: string[]; fallback: 'none' | 'pluck' | 'sustain' }
+  >();
 
   // WAV capture state
   private captureNode: ScriptProcessorNode | null = null;
@@ -113,6 +150,10 @@ class KlaSynthAudioEngine {
     this.statusListeners.forEach((fn) => fn(snap));
   }
 
+  public isReady(): boolean {
+    return Tone.getContext().state === 'running' && this.graphReady;
+  }
+
   public async ensureStarted(): Promise<void> {
     if (Tone.getContext().state !== 'running') {
       await Tone.start();
@@ -129,26 +170,104 @@ class KlaSynthAudioEngine {
     ids.forEach((id) => this.loadInstrument(id));
   }
 
+  private computeEchoDelaySec(bpm: number): number {
+    // Dotted eighth note (3/4 of a beat), clamped smoothly for musical studio echo
+    return Math.max(0.14, Math.min(0.65, (60 / Math.max(60, bpm)) * 0.75));
+  }
+
+  private applyChannelFx(
+    channel: {
+      toneFilter: Tone.Filter;
+      drive: Tone.Distortion;
+      chorus: Tone.Chorus;
+      echo: Tone.FeedbackDelay;
+    },
+    fx: TrackFxSettings
+  ): void {
+    const toneNorm = Math.max(0, Math.min(1, fx.tone / 100));
+    const freq = 420 * Math.pow(18000 / 420, toneNorm);
+    channel.toneFilter.frequency.rampTo(freq, 0.05);
+
+    const driveNorm = Math.max(0, Math.min(1, fx.drive / 100));
+    channel.drive.wet.rampTo(driveNorm * 0.72, 0.05);
+
+    const chorusNorm = Math.max(0, Math.min(1, fx.chorus / 100));
+    channel.chorus.wet.rampTo(chorusNorm * 0.65, 0.05);
+
+    const echoNorm = Math.max(0, Math.min(1, fx.echo / 100));
+    channel.echo.wet.rampTo(echoNorm * 0.52, 0.05);
+    channel.echo.feedback.rampTo(0.2 + echoNorm * 0.34, 0.05);
+  }
+
   private getTrackGain(id: InstrumentId): Tone.Gain {
     if (!this.graphReady) this.initMasterGraph();
-    const existing = this.trackGains.get(id);
-    if (existing) return existing;
+    const existing = this.trackChannels.get(id);
+    if (existing) return existing.input;
 
     const initialPercent = this.trackVolumeLevels.get(id) ?? 80;
-    const gain = new Tone.Gain(percentToGain(initialPercent));
+    const initialFx: TrackFxSettings = this.trackFxSettings.get(id) ?? {
+      echo: 0,
+      chorus: 0,
+      drive: 0,
+      tone: 100,
+    };
+
+    const input = new Tone.Gain(1);
+    const toneFilter = new Tone.Filter({
+      type: 'lowpass',
+      frequency: 18000,
+      Q: 0.9,
+      rolloff: -12,
+    });
+    const drive = new Tone.Distortion({
+      distortion: 0.48,
+      oversample: 'none',
+      wet: 0,
+    });
+    const chorus = new Tone.Chorus({
+      frequency: 2.2,
+      delayTime: 3.5,
+      depth: 0.6,
+      wet: 0,
+    }).start();
+    const echo = new Tone.FeedbackDelay({
+      delayTime: this.computeEchoDelaySec(this.currentBpm),
+      feedback: 0.34,
+      wet: 0,
+    });
+    const volumeGain = new Tone.Gain(percentToGain(initialPercent));
+
+    input.chain(toneFilter, drive, chorus, echo, volumeGain);
     if (this.masterBus) {
-      gain.connect(this.masterBus);
+      volumeGain.connect(this.masterBus);
     }
-    this.trackGains.set(id, gain);
-    return gain;
+
+    const channel = { input, toneFilter, drive, chorus, echo, volumeGain };
+    this.applyChannelFx(channel, initialFx);
+    this.trackChannels.set(id, channel);
+    return input;
   }
 
   public setTrackVolume(id: InstrumentId, percent: number): void {
     const clamped = Math.max(0, Math.min(100, percent));
     this.trackVolumeLevels.set(id, clamped);
-    const gainNode = this.trackGains.get(id);
-    if (gainNode) {
-      gainNode.gain.rampTo(percentToGain(clamped), 0.04);
+    const channel = this.trackChannels.get(id);
+    if (channel) {
+      channel.volumeGain.gain.rampTo(percentToGain(clamped), 0.04);
+    }
+  }
+
+  public setTrackFx(id: InstrumentId, fx: TrackFxSettings): void {
+    const clean: TrackFxSettings = {
+      echo: Math.max(0, Math.min(100, Math.round(fx.echo))),
+      chorus: Math.max(0, Math.min(100, Math.round(fx.chorus))),
+      drive: Math.max(0, Math.min(100, Math.round(fx.drive))),
+      tone: Math.max(0, Math.min(100, Math.round(fx.tone))),
+    };
+    this.trackFxSettings.set(id, clean);
+    const channel = this.trackChannels.get(id);
+    if (channel) {
+      this.applyChannelFx(channel, clean);
     }
   }
 
@@ -212,23 +331,23 @@ class KlaSynthAudioEngine {
 
     this.styloMono = new Tone.MonoSynth({
       oscillator: { type: 'sawtooth' },
-      envelope: { attack: 0.008, decay: 0.08, sustain: 0.85, release: 0.14 },
+      envelope: { attack: 0.005, decay: 0.05, sustain: 0.88, release: 0.035 },
       filter: { type: 'lowpass', frequency: 3200, Q: 1.8 },
       filterEnvelope: {
-        attack: 0.005,
-        decay: 0.1,
+        attack: 0.004,
+        decay: 0.08,
         sustain: 0.9,
-        release: 0.12,
+        release: 0.035,
         baseFrequency: 1200,
         octaves: 1.5,
       },
-      portamento: 0.085,
+      portamento: 0.075,
     }).connect(this.styloVibrato);
     this.styloMono.volume.value = -8;
 
     this.styloPoly = new Tone.PolySynth(Tone.Synth, {
       oscillator: { type: 'sawtooth' },
-      envelope: { attack: 0.012, decay: 0.15, sustain: 0.65, release: 0.24 },
+      envelope: { attack: 0.008, decay: 0.1, sustain: 0.72, release: 0.055 },
     }).connect(this.styloVibrato);
     this.styloPoly.volume.value = -13;
 
@@ -237,13 +356,13 @@ class KlaSynthAudioEngine {
       harmonicity: 2,
       modulationIndex: 1.6,
       oscillator: { type: 'triangle' },
-      envelope: { attack: 0.006, decay: 0.7, sustain: 0.12, release: 0.6 },
+      envelope: { attack: 0.006, decay: 0.7, sustain: 0.16, release: 0.2 },
     }).connect(this.masterBus);
     this.fallbackPluck.volume.value = -10;
 
     this.fallbackSustain = new Tone.PolySynth(Tone.Synth, {
       oscillator: { type: 'sawtooth' },
-      envelope: { attack: 0.09, decay: 0.2, sustain: 0.7, release: 0.65 },
+      envelope: { attack: 0.04, decay: 0.15, sustain: 0.75, release: 0.16 },
     });
     const fbLp = new Tone.Filter({ type: 'lowpass', frequency: 1900 }).connect(this.masterBus);
     this.fallbackSustain.connect(fbLp);
@@ -277,12 +396,109 @@ class KlaSynthAudioEngine {
       octaves: 3,
       envelope: { attack: 0.002, decay: 0.22, sustain: 0, release: 0.15 },
     }).connect(drumBus);
+
+    // Club Techno Boum-Boum 909 / Hard Kick / Rumble / Acid voices routed into dedicated track FX channel
+    const technoTrackGain = this.getTrackGain('techno_kick');
+    const technoBus = new Tone.Gain(1.15).connect(technoTrackGain);
+
+    // 1. Classic TR-909 Club Kick + crisp transient click
+    const kick909Eq = new Tone.Filter({ type: 'peaking', frequency: 58, Q: 1.4, gain: 6 }).connect(technoBus);
+    this.techKick909 = new Tone.MembraneSynth({
+      pitchDecay: 0.058,
+      octaves: 6.5,
+      oscillator: { type: 'sine' },
+      envelope: { attack: 0.001, decay: 0.34, sustain: 0.02, release: 0.14 },
+    }).connect(kick909Eq);
+    this.techKick909.volume.value = 1;
+
+    const clickHp = new Tone.Filter({ type: 'bandpass', frequency: 2400, Q: 1.5 }).connect(technoBus);
+    this.techKickClick = new Tone.NoiseSynth({
+      noise: { type: 'white' },
+      envelope: { attack: 0.001, decay: 0.014, sustain: 0 },
+    }).connect(clickHp);
+    this.techKickClick.volume.value = -11;
+
+    // 2. Hard Rave / Berlin Warehouse Distorted Kick
+    const hardDist = new Tone.Distortion({ distortion: 0.65, wet: 0.72 });
+    const hardLp = new Tone.Filter({ type: 'lowpass', frequency: 1900, Q: 1.2 });
+    hardDist.chain(hardLp, technoBus);
+    this.techHardKick = new Tone.MembraneSynth({
+      pitchDecay: 0.075,
+      octaves: 7.5,
+      oscillator: { type: 'triangle' },
+      envelope: { attack: 0.001, decay: 0.42, sustain: 0.06, release: 0.18 },
+    }).connect(hardDist);
+    this.techHardKick.volume.value = 0;
+
+    // 3. Deep 48Hz Club Sub-Bass Boom
+    this.techSubBass = new Tone.MembraneSynth({
+      pitchDecay: 0.03,
+      octaves: 2.2,
+      oscillator: { type: 'sine' },
+      envelope: { attack: 0.004, decay: 0.55, sustain: 0.12, release: 0.25 },
+    }).connect(technoBus);
+    this.techSubBass.volume.value = 1;
+
+    // 4. Dark Berlin Techno Rolling Sub Rumble
+    const rumbleLp = new Tone.Filter({ type: 'lowpass', frequency: 165, Q: 2.4 });
+    const rumbleDist = new Tone.Distortion({ distortion: 0.38, wet: 0.55 });
+    rumbleDist.chain(rumbleLp, technoBus);
+    this.techRumble = new Tone.NoiseSynth({
+      noise: { type: 'brown' },
+      envelope: { attack: 0.02, decay: 0.24, sustain: 0.08, release: 0.12 },
+    }).connect(rumbleDist);
+    this.techRumble.volume.value = 3;
+
+    // 5. Snappy 909 Club Clap
+    const clapBp = new Tone.Filter({ type: 'bandpass', frequency: 1250, Q: 1.1 }).connect(technoBus);
+    this.techClap909 = new Tone.NoiseSynth({
+      noise: { type: 'white' },
+      envelope: { attack: 0.003, decay: 0.16, sustain: 0 },
+    }).connect(clapBp);
+    this.techClap909.volume.value = -4;
+
+    // 6. Classic Off-Beat Techno Open Hi-Hat
+    const hatHp = new Tone.Filter({ type: 'highpass', frequency: 6800 }).connect(technoBus);
+    this.techHatOff = new Tone.MetalSynth({
+      envelope: { attack: 0.002, decay: 0.16, release: 0.05 },
+      harmonicity: 5.4,
+      modulationIndex: 36,
+      resonance: 4600,
+      octaves: 1.5,
+    }).connect(hatHp);
+    this.techHatOff.volume.value = -10;
+
+    // 7. Driving 909 Metallic Ride Cymbal
+    this.techRide909 = new Tone.MetalSynth({
+      envelope: { attack: 0.002, decay: 0.28, release: 0.08 },
+      harmonicity: 3.9,
+      modulationIndex: 28,
+      resonance: 5400,
+      octaves: 1.2,
+    }).connect(hatHp);
+    this.techRide909.volume.value = -12;
+
+    // 8. Squelchy 303 Acid Zap / Laser Hit
+    this.techAcidZap = new Tone.MonoSynth({
+      oscillator: { type: 'sawtooth' },
+      envelope: { attack: 0.003, decay: 0.18, sustain: 0, release: 0.06 },
+      filter: { type: 'lowpass', frequency: 300, Q: 11 },
+      filterEnvelope: {
+        attack: 0.004,
+        decay: 0.16,
+        sustain: 0,
+        release: 0.05,
+        baseFrequency: 240,
+        octaves: 4.5,
+      },
+    }).connect(technoBus);
+    this.techAcidZap.volume.value = -5;
   }
 
   public loadInstrument(id: InstrumentId): void {
     if (!this.graphReady) this.initMasterGraph();
     if (!this.masterBus) return;
-    if (id === 'stylophone' || id === 'sampler') {
+    if (id === 'stylophone' || id === 'sampler' || id === 'techno_kick') {
       this.sampleStatus[id] = 'ready';
       return;
     }
@@ -406,17 +622,86 @@ class KlaSynthAudioEngine {
     }
   }
 
-  // ---- Custom Sound Effects / Audio Clips ----
+  // ---- Custom Sound Effects / Audio Clips (auto-trimmed, normalized & with per-clip FX) ----
+  private cleanAndNormalizeBuffer(rawCtx: AudioContext, decoded: AudioBuffer): {
+    forward: AudioBuffer;
+    reversed: AudioBuffer;
+  } {
+    const channels = decoded.numberOfChannels;
+    const sr = decoded.sampleRate;
+    const len = decoded.length;
+
+    // Find global peak and active start/end to auto-trim dead mic silence
+    let peak = 0;
+    for (let ch = 0; ch < channels; ch++) {
+      const data = decoded.getChannelData(ch);
+      for (let i = 0; i < len; i++) {
+        const a = Math.abs(data[i]);
+        if (a > peak) peak = a;
+      }
+    }
+
+    const silenceThresh = Math.max(0.012, peak * 0.04);
+    let startIdx = 0;
+    let endIdx = len - 1;
+
+    outerStart: for (let i = 0; i < len; i++) {
+      for (let ch = 0; ch < channels; ch++) {
+        if (Math.abs(decoded.getChannelData(ch)[i]) >= silenceThresh) {
+          startIdx = Math.max(0, i - Math.round(sr * 0.008)); // 8ms crisp lead-in
+          break outerStart;
+        }
+      }
+    }
+
+    outerEnd: for (let i = len - 1; i >= startIdx; i--) {
+      for (let ch = 0; ch < channels; ch++) {
+        if (Math.abs(decoded.getChannelData(ch)[i]) >= silenceThresh * 0.6) {
+          endIdx = Math.min(len - 1, i + Math.round(sr * 0.04)); // 40ms smooth tail
+          break outerEnd;
+        }
+      }
+    }
+
+    const outLen = Math.max(Math.round(sr * 0.05), endIdx - startIdx + 1);
+    const normGain = peak > 0.001 ? Math.min(8, 0.9 / peak) : 1;
+    const fadeSamples = Math.min(Math.round(sr * 0.005), Math.floor(outLen / 6));
+
+    const forward = rawCtx.createBuffer(channels, outLen, sr);
+    const reversed = rawCtx.createBuffer(channels, outLen, sr);
+
+    for (let ch = 0; ch < channels; ch++) {
+      const src = decoded.getChannelData(ch);
+      const fwd = forward.getChannelData(ch);
+      const rev = reversed.getChannelData(ch);
+      for (let i = 0; i < outLen; i++) {
+        const rawSample = src[Math.min(len - 1, startIdx + i)] * normGain;
+        let env = 1;
+        if (i < fadeSamples) env = i / fadeSamples;
+        else if (i > outLen - fadeSamples) env = (outLen - i) / fadeSamples;
+        const val = Math.max(-0.98, Math.min(0.98, rawSample * env));
+        fwd[i] = val;
+        rev[outLen - 1 - i] = val;
+      }
+    }
+
+    return { forward, reversed };
+  }
+
   public async loadCustomSampleFromBlob(slotId: CustomSampleId, blob: Blob): Promise<number> {
     if (!this.graphReady) this.initMasterGraph();
     const arrayBuffer = await blob.arrayBuffer();
     const rawCtx = Tone.getContext().rawContext as AudioContext;
     const decoded = await rawCtx.decodeAudioData(arrayBuffer.slice(0));
-    const toneBuffer = new Tone.ToneAudioBuffer(decoded);
-    const prev = this.customBuffers.get(slotId);
-    if (prev) prev.dispose();
+    const { forward, reversed } = this.cleanAndNormalizeBuffer(rawCtx, decoded);
+
+    const toneBuffer = new Tone.ToneAudioBuffer(forward);
+    const revBuffer = new Tone.ToneAudioBuffer(reversed);
+    this.customBuffers.get(slotId)?.dispose();
+    this.customReversedBuffers.get(slotId)?.dispose();
     this.customBuffers.set(slotId, toneBuffer);
-    return decoded.duration;
+    this.customReversedBuffers.set(slotId, revBuffer);
+    return forward.duration;
   }
 
   public removeCustomSample(slotId: CustomSampleId): void {
@@ -424,6 +709,11 @@ class KlaSynthAudioEngine {
     if (prev) {
       prev.dispose();
       this.customBuffers.delete(slotId);
+    }
+    const prevRev = this.customReversedBuffers.get(slotId);
+    if (prevRev) {
+      prevRev.dispose();
+      this.customReversedBuffers.delete(slotId);
     }
   }
 
@@ -434,25 +724,78 @@ class KlaSynthAudioEngine {
   public triggerCustomSample(
     slotId: CustomSampleId,
     time?: number,
-    playbackRate = 1
+    playbackRate = 1,
+    opts?: { gain?: number; pitch?: number; effect?: SampleEffectPreset }
   ): boolean {
     if (!this.graphReady) this.initMasterGraph();
-    const buffer = this.customBuffers.get(slotId);
+    const effect: SampleEffectPreset = opts?.effect ?? 'normal';
+    const buffer =
+      effect === 'reverse'
+        ? (this.customReversedBuffers.get(slotId) ?? this.customBuffers.get(slotId))
+        : this.customBuffers.get(slotId);
     if (!buffer || !buffer.loaded) return false;
 
     const samplerBus = this.getTrackGain('sampler');
     const t = time ?? Tone.now();
+    const clipPitch = opts?.pitch ?? 1;
+    const effectRate =
+      effect === 'deep' ? 0.72 : effect === 'chipmunk' ? 1.45 : 1;
+    const finalRate = Math.max(0.35, Math.min(2.4, playbackRate * clipPitch * effectRate));
+    const clipGain = Math.max(0.05, Math.min(1.6, (opts?.gain ?? 100) / 100));
+
     try {
+      const cleanupNodes: Array<{ dispose: () => void }> = [];
       const src = new Tone.ToneBufferSource({
         url: buffer,
-        playbackRate,
-      }).connect(samplerBus);
+        playbackRate: finalRate,
+      });
+      const outGain = new Tone.Gain(clipGain).connect(samplerBus);
+      cleanupNodes.push(src, outGain);
+
+      let tailDelayMs = 200;
+
+      if (effect === 'radio') {
+        const bp = new Tone.Filter({ type: 'bandpass', frequency: 1450, Q: 1.6 });
+        const grit = new Tone.Distortion({ distortion: 0.42, wet: 0.55 });
+        src.chain(bp, grit, outGain);
+        cleanupNodes.push(bp, grit);
+      } else if (effect === 'robot') {
+        const vib = new Tone.Vibrato({ frequency: 38, depth: 0.55, wet: 0.9 });
+        const bp = new Tone.Filter({ type: 'peaking', frequency: 1600, Q: 3.2, gain: 7 });
+        src.chain(vib, bp, outGain);
+        cleanupNodes.push(vib, bp);
+      } else if (effect === 'echo') {
+        const hp = new Tone.Filter({ type: 'highpass', frequency: 85 });
+        const delay = new Tone.FeedbackDelay({
+          delayTime: this.computeEchoDelaySec(this.currentBpm),
+          feedback: 0.44,
+          wet: 0.46,
+        });
+        src.chain(hp, delay, outGain);
+        cleanupNodes.push(hp, delay);
+        tailDelayMs = 1800;
+      } else if (effect === 'deep') {
+        const lowBoost = new Tone.Filter({ type: 'lowshelf', frequency: 240, gain: 6 });
+        src.chain(lowBoost, outGain);
+        cleanupNodes.push(lowBoost);
+      } else {
+        // Normal / Chipmunk / Reverse: clean studio de-rumble + voice clarity boost
+        const hp = new Tone.Filter({ type: 'highpass', frequency: 80 });
+        const clarity = new Tone.Filter({ type: 'peaking', frequency: 3100, Q: 1.1, gain: 2.8 });
+        src.chain(hp, clarity, outGain);
+        cleanupNodes.push(hp, clarity);
+      }
+
       src.onended = () => {
-        try {
-          src.dispose();
-        } catch {
-          // Ignore
-        }
+        window.setTimeout(() => {
+          cleanupNodes.forEach((n) => {
+            try {
+              n.dispose();
+            } catch {
+              // Ignore
+            }
+          });
+        }, tailDelayMs);
       };
       src.start(t);
       return true;
@@ -581,24 +924,24 @@ class KlaSynthAudioEngine {
 
     if (instrument === 'stylophone') {
       this.styloMono?.triggerAttack(targetNote, now, velocity);
-      this.heldNotes.set(keyId, { instrument, notes: [targetNote] });
+      this.heldNotes.set(keyId, { instrument, notes: [targetNote], fallback: 'none' });
       return targetNote;
     }
 
     const sampler = this.samplers.get(instrument);
-
-    if (cfg.sustained) {
-      if (sampler && sampler.loaded) {
-        sampler.triggerAttack(targetNote, now, velocity);
-      } else {
-        this.fallbackSustain?.triggerAttack(targetNote, now, velocity * 0.7);
-      }
-      this.heldNotes.set(keyId, { instrument, notes: [targetNote] });
+    if (sampler && sampler.loaded) {
+      sampler.triggerAttack(targetNote, now, velocity);
+      this.heldNotes.set(keyId, { instrument, notes: [targetNote], fallback: 'none' });
       return targetNote;
     }
 
-    const dur = instrument === 'harp' || instrument === 'kalimba' || instrument === 'vibraphone' ? '1n' : '2n';
-    this.triggerNote(instrument, targetNote, dur, now, velocity, false);
+    if (cfg.sustained) {
+      this.fallbackSustain?.triggerAttack(targetNote, now, velocity * 0.7);
+      this.heldNotes.set(keyId, { instrument, notes: [targetNote], fallback: 'sustain' });
+    } else {
+      this.fallbackPluck?.triggerAttack(targetNote, now, velocity * 0.75);
+      this.heldNotes.set(keyId, { instrument, notes: [targetNote], fallback: 'pluck' });
+    }
     return targetNote;
   }
 
@@ -618,22 +961,27 @@ class KlaSynthAudioEngine {
 
     if (instrument === 'stylophone') {
       this.styloPoly?.triggerAttack(targetNotes, now, velocity * 0.75);
-      this.heldNotes.set(keyId, { instrument, notes: targetNotes });
+      this.heldNotes.set(keyId, { instrument, notes: targetNotes, fallback: 'none' });
       return targetNotes;
     }
 
     const sampler = this.samplers.get(instrument);
-    if (cfg.sustained) {
-      if (sampler && sampler.loaded) {
-        targetNotes.forEach((n, i) => sampler.triggerAttack(n, now + i * 0.008, velocity));
-      } else {
-        this.fallbackSustain?.triggerAttack(targetNotes, now, velocity * 0.65);
-      }
-      this.heldNotes.set(keyId, { instrument, notes: targetNotes });
+    const strum = Math.min(0.015, cfg.strumDelay ?? 0.006);
+    if (sampler && sampler.loaded) {
+      targetNotes.forEach((n, i) =>
+        sampler.triggerAttack(n, now + i * strum, Math.max(0.58, velocity - i * 0.03))
+      );
+      this.heldNotes.set(keyId, { instrument, notes: targetNotes, fallback: 'none' });
       return targetNotes;
     }
 
-    this.triggerChord(instrument, targetNotes, '2n', now, velocity, false);
+    if (cfg.sustained) {
+      this.fallbackSustain?.triggerAttack(targetNotes, now, velocity * 0.65);
+      this.heldNotes.set(keyId, { instrument, notes: targetNotes, fallback: 'sustain' });
+    } else {
+      this.fallbackPluck?.triggerAttack(targetNotes, now, velocity * 0.7);
+      this.heldNotes.set(keyId, { instrument, notes: targetNotes, fallback: 'pluck' });
+    }
     return targetNotes;
   }
 
@@ -644,15 +992,29 @@ class KlaSynthAudioEngine {
 
     const now = Tone.now();
     if (held.instrument === 'stylophone') {
-      const stillHoldingStyloMono = Array.from(this.heldNotes.values()).some(
-        (h) => h.instrument === 'stylophone' && h.notes.length === 1
-      );
-      if (held.notes.length === 1 && !stillHoldingStyloMono) {
-        this.styloMono?.triggerRelease(now);
+      if (held.notes.length === 1) {
+        const remainingMono = Array.from(this.heldNotes.values()).filter(
+          (h) => h.instrument === 'stylophone' && h.notes.length === 1
+        );
+        if (remainingMono.length === 0) {
+          this.styloMono?.triggerRelease(now);
+        } else {
+          const prevNote = remainingMono[remainingMono.length - 1].notes[0];
+          this.styloMono?.setNote(prevNote, now);
+        }
       }
       if (held.notes.length > 1) {
         this.styloPoly?.triggerRelease(held.notes, now);
       }
+      return;
+    }
+
+    if (held.fallback === 'sustain') {
+      this.fallbackSustain?.triggerRelease(held.notes, now);
+      return;
+    }
+    if (held.fallback === 'pluck') {
+      this.fallbackPluck?.triggerRelease(held.notes, now);
       return;
     }
 
@@ -661,11 +1023,19 @@ class KlaSynthAudioEngine {
       sampler.triggerRelease(held.notes, now);
     }
     this.fallbackSustain?.triggerRelease(held.notes, now);
+    this.fallbackPluck?.triggerRelease(held.notes, now);
   }
 
   public releaseAllLive(): void {
     for (const keyId of Array.from(this.heldNotes.keys())) {
       this.releaseLiveKey(keyId);
+    }
+    try {
+      const now = Tone.now();
+      this.styloMono?.triggerRelease(now);
+      this.styloPoly?.releaseAll(now);
+    } catch {
+      // Ignore
     }
   }
 
@@ -691,12 +1061,11 @@ class KlaSynthAudioEngine {
     }
 
     const strumDelay = cfg.strumDelay ?? 0;
-    const effectiveDur = cfg.sustained ? '1n' : duration;
 
     targetNotes.forEach((n, idx) => {
       const noteTime = baseTime + idx * strumDelay;
       const vel = Math.max(0.58, velocity - idx * 0.03);
-      this.triggerNote(instrument, n, effectiveDur, noteTime, vel, false);
+      this.triggerNote(instrument, n, duration, noteTime, vel, false);
     });
   }
 
@@ -742,13 +1111,52 @@ class KlaSynthAudioEngine {
     }
   }
 
+  public triggerTechno(pad: TechnoPadId, time?: number): void {
+    if (!this.graphReady) this.initMasterGraph();
+    const t = time ?? Tone.now();
+
+    switch (pad) {
+      case 'kick909':
+        this.techKick909?.triggerAttackRelease('C1', '8n', t, 0.98);
+        this.techKickClick?.triggerAttackRelease('32n', t, 0.55);
+        break;
+      case 'hardkick':
+        this.techHardKick?.triggerAttackRelease('A#0', '8n', t, 1);
+        this.techKickClick?.triggerAttackRelease('32n', t, 0.8);
+        break;
+      case 'subbass':
+        this.techSubBass?.triggerAttackRelease('G0', '4n', t, 0.95);
+        break;
+      case 'rumble':
+        this.techRumble?.triggerAttackRelease('8n', t, 0.85);
+        break;
+      case 'clap909':
+        this.techClap909?.triggerAttackRelease('16n', t, 0.9);
+        break;
+      case 'hatoff':
+        this.techHatOff?.triggerAttackRelease('C6', '8n', t, 0.72);
+        break;
+      case 'ride909':
+        this.techRide909?.triggerAttackRelease('G5', '8n', t, 0.65);
+        break;
+      case 'acidzap':
+        this.techAcidZap?.triggerAttackRelease('E2', '16n', t, 0.9);
+        break;
+    }
+  }
+
   public triggerMetronome(isDownbeat: boolean, time: number): void {
     if (!this.metroSynth || this.isCapturingWav) return;
     this.metroSynth.triggerAttackRelease(isDownbeat ? 'G5' : 'C5', '32n', time, isDownbeat ? 0.6 : 0.28);
   }
 
   public setBpm(bpm: number): void {
+    this.currentBpm = bpm;
     Tone.getTransport().bpm.rampTo(bpm, 0.05);
+    const echoSec = this.computeEchoDelaySec(bpm);
+    this.trackChannels.forEach((channel) => {
+      channel.echo.delayTime.rampTo(echoSec, 0.08);
+    });
   }
 
   public setReverb(percent: number): void {

@@ -1,4 +1,4 @@
-import { CustomSampleId, CustomSampleMeta } from '../types/music';
+import { CustomSampleId, CustomSampleMeta, SampleEffectPreset } from '../types/music';
 
 const DB_NAME = 'klasynth_samples_db_v1';
 const STORE_NAME = 'samples';
@@ -10,6 +10,9 @@ export interface StoredSampleRecord {
   durationSec: number;
   updatedAt: number;
   source: 'mic' | 'file';
+  gain?: number;
+  pitch?: number;
+  effect?: SampleEffectPreset;
   blob: Blob;
 }
 
@@ -85,5 +88,8 @@ export function recordToMeta(rec: StoredSampleRecord): CustomSampleMeta {
     durationSec: rec.durationSec,
     updatedAt: rec.updatedAt,
     source: rec.source,
+    gain: rec.gain ?? 100,
+    pitch: rec.pitch ?? 1,
+    effect: rec.effect ?? 'normal',
   };
 }

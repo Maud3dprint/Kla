@@ -181,7 +181,7 @@ export function buildKlaSynthGuideHtml(): string {
     <header class="hero">
       <div>
         <h1>Guide Complet KlaSynth</h1>
-        <p>Manuel simple en français : chaque bouton expliqué, conseils pour de beaux sons et 5 morceaux faciles pour commencer.</p>
+        <p>Manuel simple en français : chaque bouton expliqué, Volume &amp; Effets par instrument, Techno Boum-Boum, Studio Micro pro et 6 morceaux faciles.</p>
       </div>
       <button class="print-btn" onclick="window.print()">Imprimer / Enregistrer en PDF</button>
     </header>
@@ -195,19 +195,19 @@ export function buildKlaSynthGuideHtml(): string {
       <div class="grid-2">
         <div class="box">
           <div class="box-title">Étage 1 · Barre du haut (Commandes)</div>
-          Choisir le mode (Jouer ou MIDI), la gamme, charger un rythme, sauvegarder/exporter en WAV, régler le mixeur, enregistrer un bruitage, lancer Lecture / Enregistrer.
+          Choisir le mode (Jouer ou MIDI), la gamme, charger un rythme tout prêt, sauvegarder/exporter en WAV, ouvrir le Mixeur, enregistrer et sublimer vos sons au Micro, lancer Lecture / Enregistrer.
         </div>
         <div class="box">
-          <div class="box-title">Étage 2 · Vos 6 instruments rapides (1 à 6)</div>
-          6 boutons colorés pour changer d'instrument en une fraction de seconde, couper une piste, l'effacer ou choisir parmi les 29 vrais instruments.
+          <div class="box-title">Étage 2 · Vos 6 instruments rapides + Volume &amp; Effets</div>
+          6 boutons colorés pour changer d'instrument (parmi <strong>30 vrais sons</strong> dont <strong>Techno Boum-Boum</strong>), plus une barre directe pour baisser/monter le <strong>Volume</strong> de l'instrument choisi et activer ses <strong>Effets</strong> (Écho, Chœur, Rock, Doux, FX).
         </div>
         <div class="box">
-          <div class="box-title">Étage 3 · Boucle 16 temps &amp; Effets</div>
-          La grille de 16 cases qui tourne en rythme (4 groupes de 4 temps) + les réglages de Vitesse (BPM), Réverbe, Filtre et les 2 effets en direct.
+          <div class="box-title">Étage 3 · Boucle 16 temps &amp; Effets généraux</div>
+          La grille de 16 cases qui tourne en rythme (4 groupes de 4 temps + bouton <strong>4× Boum</strong> en Techno) + les réglages globaux de Vitesse (BPM), Réverbe, Filtre et les 2 effets en direct.
         </div>
         <div class="box">
           <div class="box-title">Étage 4 · Votre clavier musical</div>
-          Ligne du haut : 6 accords complets en 1 touche (+ Arpégiateur). Ligne du bas : 8 notes de mélodie (ou 8 éléments de batterie / 8 bruitages).
+          Ligne du haut : 6 accords complets en 1 touche (+ Arpégiateur). Ligne du bas : 8 notes de mélodie à <strong>durée exacte</strong> (appui court = note courte, appui long = note tenue), ou 8 sons Batterie / Techno Boum-Boum / Bruitages.
         </div>
       </div>
     </section>
@@ -224,39 +224,43 @@ export function buildKlaSynthGuideHtml(): string {
         <tbody>
           <tr><td><strong>Jouer / MIDI</strong></td><td><kbd>Tab</kbd></td><td>Bascule entre le <strong>clavier en direct</strong> et le <strong>Mode MIDI</strong> pour voir toutes vos notes et les corriger facilement.</td></tr>
           <tr><td><strong>Gamme</strong></td><td><kbd>[</kbd> / <kbd>]</kbd> (AZERTY : <kbd>^</kbd> / <kbd>$</kbd>)</td><td>Change l'ambiance émotionnelle (La Mineur = mélancolique, Do Majeur = joyeux, Ré Mineur = cinéma…). Toutes les touches se réaccordent automatiquement.</td></tr>
-          <tr><td><strong>Rythmes</strong></td><td><kbd>8</kbd> puis <kbd>↑</kbd><kbd>↓</kbd> + <kbd>Entrée</kbd></td><td>Charge immédiatement un exemple complet tout prêt (Lo-Fi, Ukulélé, Cinéma, Kalimba, Électro) pour jouer par-dessus.</td></tr>
-          <tr><td><strong>Morceaux · WAV</strong></td><td><kbd>9</kbd> (<kbd>S</kbd> sauver, <kbd>R</kbd> renommer, <kbd>N</kbd> nouveau, <kbd>W</kbd> WAV)</td><td>Enregistre plusieurs morceaux sur votre téléphone, en ouvre un ancien (<kbd>↑</kbd><kbd>↓</kbd> + <kbd>Entrée</kbd>), crée un morceau vide ou <strong>télécharge votre boucle en audio .WAV</strong>.</td></tr>
-          <tr><td><strong>Mixeur</strong></td><td><kbd>0</kbd> (<kbd>↑</kbd><kbd>↓</kbd> piste, <kbd>←</kbd><kbd>→</kbd> volume, <kbd>Espace</kbd> muet, <kbd>R</kbd> 80%)</td><td>Règle le volume indépendant (de 0 % à 100 %) de chaque instrument au clavier pour équilibrer votre musique.</td></tr>
-          <tr><td><strong>Bruitages (Micro)</strong></td><td><kbd>-</kbd> (AZERTY <kbd>)</kbd>) · <kbd>1</kbd>–<kbd>8</kbd> + <kbd>Entrée</kbd> micro</td><td>Ouvre le studio pour enregistrer votre voix ou des bruitages au micro (<kbd>Entrée</kbd>), écouter (<kbd>Espace</kbd>), importer un fichier (<kbd>I</kbd>) ou revenir jouer (<kbd>J</kbd>).</td></tr>
+          <tr><td><strong>Rythmes</strong></td><td><kbd>8</kbd> puis <kbd>↑</kbd><kbd>↓</kbd> + <kbd>Entrée</kbd></td><td>Charge immédiatement un exemple complet tout prêt (Lo-Fi, Ukulélé, Cinéma, Kalimba, Électro, <strong>Techno Boum-Boum Club 4/4</strong>) pour jouer par-dessus.</td></tr>
+          <tr><td><strong>Morceaux · WAV</strong></td><td><kbd>9</kbd> (<kbd>S</kbd> sauver, <kbd>R</kbd> renommer, <kbd>N</kbd> nouveau, <kbd>W</kbd> WAV)</td><td>Enregistre plusieurs morceaux sur votre téléphone (avec leurs volumes et effets par instrument), en ouvre un ancien (<kbd>↑</kbd><kbd>↓</kbd> + <kbd>Entrée</kbd>), crée un morceau vide ou <strong>télécharge votre boucle en audio .WAV</strong>.</td></tr>
+          <tr><td><strong>Mixeur</strong></td><td><kbd>0</kbd> (<kbd>↑</kbd><kbd>↓</kbd> piste, <kbd>←</kbd><kbd>→</kbd> volume, <kbd>Espace</kbd> muet, <kbd>R</kbd> 80%)</td><td>Règle le volume indépendant (de 0 % à 100 %) de tous vos instruments sur un seul écran.</td></tr>
+          <tr><td><strong>Studio Micro &amp; Bruitages</strong></td><td><kbd>-</kbd> (AZERTY <kbd>)</kbd>) · <kbd>1</kbd>–<kbd>8</kbd> + <kbd>Entrée</kbd> micro</td><td>Enregistre votre voix ou vos sons en <strong>qualité studio</strong> (nettoyage automatique des silences + normalisation du niveau) ou importe un fichier audio (<kbd>I</kbd>). Chaque son enregistré possède son propre curseur de <strong>Volume (10–150 %)</strong>, sa <strong>Hauteur (0.5× à 1.8×)</strong> et <strong>7 effets instantanés</strong> : <em>Normal, Écho, Robot, Radio, Grave, Aigu, Inversé</em>.</td></tr>
           <tr><td><strong>Écran central</strong></td><td><kbd>Échap</kbd> (Tout arrêter)</td><td>Affiche en direct l'accord, la note ou le réglage modifié au clavier, ainsi que l'onde sonore. <kbd>Échap</kbd> ferme tout menu ou arrête tout proprement.</td></tr>
           <tr><td><strong>Lecture / Pause</strong></td><td><kbd>Espace</kbd></td><td>Lance ou arrête la boucle de 16 temps.</td></tr>
-          <tr><td><strong>Enregistrer (Rec)</strong></td><td><kbd>Entrée</kbd></td><td>Quand c'est rouge, tout ce que vous jouez s'ajoute automatiquement dans la boucle qui tourne (enregistrement en couches).</td></tr>
+          <tr><td><strong>Enregistrer (Rec)</strong></td><td><kbd>Entrée</kbd></td><td>Quand c'est rouge, tout ce que vous jouez s'ajoute automatiquement dans la boucle qui tourne, en respectant la <strong>durée réelle</strong> de chaque appui.</td></tr>
           <tr><td><strong>Métronome</strong></td><td><kbd>C</kbd></td><td>Active un petit clic régulier sur les 4 temps pour vous aider à rester bien calé en rythme (jamais enregistré dans l'export WAV).</td></tr>
           <tr><td><strong>QWERTY / AZERTY</strong></td><td><kbd>&#96;</kbd> / <kbd>²</kbd></td><td>Adapte l'affichage des lettres à l'écran selon votre clavier physique.</td></tr>
-          <tr><td><strong>Aide &amp; Carte des touches</strong></td><td><kbd>=</kbd> (<kbd>D</kbd> télécharger le guide)</td><td>Ouvre la carte complète des touches et permet de télécharger ce manuel.</td></tr>
+          <tr><td><strong>Aide &amp; Carte des touches</strong></td><td><kbd>=</kbd> (<kbd>D</kbd> télécharger le guide)</td><td>Ouvre la carte complète des touches et permet de télécharger ce manuel mis à jour.</td></tr>
         </tbody>
       </table>
 
-      <h3>Étage 2 — Vos 6 instruments rapides (29 vrais sons au total)</h3>
+      <h3>Étage 2 — Vos 6 instruments rapides, Volume direct &amp; Effets par instrument (30 vrais sons)</h3>
       <table>
         <thead>
           <tr><th>Élément</th><th>Raccourci</th><th>À quoi ça sert</th></tr>
         </thead>
         <tbody>
           <tr><td><strong>Cartes 1 à 6</strong></td><td><kbd>1</kbd> à <kbd>6</kbd></td><td>Sélectionne l'instrument actif. Chaque instrument possède sa propre <strong>couleur unique</strong> qui colore aussi la boucle et le clavier.</td></tr>
-          <tr><td><strong>Bibliothèque 29 sons</strong></td><td><kbd>7</kbd> (<kbd>←→↑↓</kbd> choisir, <kbd>Tab</kbd> famille, <kbd>1</kbd>–<kbd>6</kbd> touche, <kbd>Entrée</kbd>)</td><td>Ouvre la bibliothèque des 29 instruments (Piano, Ukulélé, Violon, Violoncelle, Trombone, Kalimba, Synthés, Batterie, Bruitages…) et remplace la touche choisie.</td></tr>
+          <tr><td><strong>Bibliothèque 30 sons</strong></td><td><kbd>7</kbd> (<kbd>←→↑↓</kbd> choisir, <kbd>Tab</kbd> famille, <kbd>1</kbd>–<kbd>6</kbd> touche, <kbd>Entrée</kbd>)</td><td>Ouvre la bibliothèque des 30 instruments (Piano, Ukulélé, Violon, Violoncelle, Trombone, Kalimba, Stylophone, Synthés, Batterie, <strong>Techno Boum-Boum</strong>, Bruitages…) et remplace la touche choisie.</td></tr>
+          <tr><td><strong>Volume direct de l'instrument cliqué</strong></td><td><kbd>Shift</kbd> + <kbd>↓</kbd> / <kbd>↑</kbd> (ou curseur − / +)</td><td>Dès que vous cliquez sur un instrument, sa barre de volume directe s'affiche juste au-dessus pour le baisser ou le monter en 1 seconde sans quitter l'écran principal.</td></tr>
+          <tr><td><strong>4 effets rapides par instrument</strong></td><td>Boutons <strong>Écho · Chœur · Rock · Doux</strong></td><td>Ajoute en 1 clic de l'<strong>Écho rythmé</strong>, un <strong>Chœur stéréo</strong>, un grain <strong>Rock / Saturé</strong> ou un rendu <strong>Doux / Feutré</strong> uniquement sur l'instrument sélectionné.</td></tr>
+          <tr><td><strong>Studio FX par instrument</strong></td><td><kbd>/</kbd> (AZERTY : <kbd>!</kbd>) · <kbd>↑</kbd><kbd>↓</kbd> + <kbd>←</kbd><kbd>→</kbd> · <kbd>R</kbd> normal</td><td>Ouvre la fenêtre de réglage fin (Volume, Écho, Chœur, Rock/Saturé, Clarté/Douceur) + <strong>5 ambiances en 1 clic</strong> (<em>Normal, Spatial, Doux Lo-Fi, Rock / Punch, Écho Dub</em>), indépendamment pour chaque instrument !</td></tr>
           <tr><td><strong>Couper (Muet) / Effacer</strong></td><td><kbd>N</kbd> (muet) · <kbd>Retour ⌫</kbd> (effacer)</td><td>Coupe temporairement l'instrument actif (Mute) ou efface uniquement sa piste sans perdre les autres.</td></tr>
           <tr><td><strong>Options Stylophone</strong></td><td><kbd>O</kbd> · <kbd>P</kbd></td><td>Visibles quand le Stylophone est choisi : active/désactive les <strong>Notes glissées</strong> (portamento) et le <strong>Vibrato</strong> rétro.</td></tr>
         </tbody>
       </table>
 
-      <h3>Étage 3 — Boucle 16 temps &amp; Effets sonores</h3>
+      <h3>Étage 3 — Boucle 16 temps &amp; Effets sonores globaux</h3>
       <table>
         <thead>
           <tr><th>Élément</th><th>Raccourci</th><th>À quoi ça sert</th></tr>
         </thead>
         <tbody>
-          <tr><td><strong>16 cases (4 × 4)</strong></td><td><kbd>←</kbd> <kbd>→</kbd> (curseur) + <kbd>L</kbd> (cocher/retirer) · <kbd>M</kbd> piste batterie</td><td>Représentent 1 mesure de 4 temps découpée en 16 pas. Déplacez le curseur avec <kbd>←</kbd><kbd>→</kbd> et appuyez sur <kbd>L</kbd> pour ajouter ou retirer un son (ou cliquez).</td></tr>
+          <tr><td><strong>16 cases (4 × 4)</strong></td><td><kbd>←</kbd> <kbd>→</kbd> (curseur) + <kbd>L</kbd> (cocher/retirer) · <kbd>M</kbd> piste</td><td>Représentent 1 mesure de 4 temps découpée en 16 pas. Déplacez le curseur avec <kbd>←</kbd><kbd>→</kbd> et appuyez sur <kbd>L</kbd> pour ajouter ou retirer un son (ou cliquez).</td></tr>
+          <tr><td><strong>Bouton 4× Boum (Techno)</strong></td><td>Visible sur <strong>Techno Boum-Boum</strong></td><td>Pose automatiquement les 4 gros coups de basse techno sur les temps <strong>1, 5, 9, 13</strong> en un seul clic (format club 4/4).</td></tr>
           <tr><td><strong>Annuler</strong></td><td><kbd>B</kbd> (ou <kbd>Ctrl+Z</kbd>)</td><td>Revient en arrière si vous avez fait une erreur (jusqu'à 25 retours en arrière).</td></tr>
           <tr><td><strong>Effacer piste / Tout effacer</strong></td><td><kbd>Retour ⌫</kbd> · <kbd>Suppr</kbd> (ou <kbd>Shift+⌫</kbd>)</td><td>Vide uniquement l'instrument en cours (<kbd>⌫</kbd>), ou vide toute la boucle (<kbd>Suppr</kbd>).</td></tr>
           <tr><td><strong>Vitesse (BPM)</strong></td><td><kbd>↓</kbd> / <kbd>↑</kbd></td><td>Règle la vitesse du morceau (de 60 = très lent à 165 = très rapide).</td></tr>
@@ -267,15 +271,15 @@ export function buildKlaSynthGuideHtml(): string {
         </tbody>
       </table>
 
-      <h3>Étage 4 — Accords, Arpégiateur, Mélodie, Batterie &amp; Bruitages</h3>
+      <h3>Étage 4 — Accords, Arpégiateur, Mélodie, Batterie, Techno &amp; Bruitages</h3>
       <table>
         <thead>
           <tr><th>Zone</th><th>QWERTY</th><th>AZERTY</th><th>Rôle</th></tr>
         </thead>
         <tbody>
-          <tr><td><strong>6 Accords faciles</strong></td><td><kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> <kbd>R</kbd> <kbd>T</kbd> <kbd>Y</kbd></td><td><kbd>A</kbd> <kbd>Z</kbd> <kbd>E</kbd> <kbd>R</kbd> <kbd>T</kbd> <kbd>Y</kbd></td><td>Joue un accord harmonieux complet en 1 seule touche (ou 6 rythmes doubles sur la Batterie, ou 5 vitesses + Micro sur les Bruitages).</td></tr>
+          <tr><td><strong>6 Accords / Combos</strong></td><td><kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> <kbd>R</kbd> <kbd>T</kbd> <kbd>Y</kbd></td><td><kbd>A</kbd> <kbd>Z</kbd> <kbd>E</kbd> <kbd>R</kbd> <kbd>T</kbd> <kbd>Y</kbd></td><td>Joue un accord harmonieux en 1 touche (ou 6 rythmes doubles sur la Batterie, 6 combos Club sur <strong>Techno Boum-Boum</strong>, ou 5 vitesses + Micro sur les Bruitages).</td></tr>
           <tr><td><strong>Arpégiateur</strong></td><td colspan="2">Touche <kbd>V</kbd> (<strong>Normal · Arpège ↑ · Arpège ↕ · Rythme</strong>)</td><td>Maintenez une touche d'accord appuyée : KlaSynth égrène les notes automatiquement au rythme du BPM !</td></tr>
-          <tr><td><strong>8 Notes / Batterie / Bruitages</strong></td><td><kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> <kbd>F</kbd> <kbd>G</kbd> <kbd>H</kbd> <kbd>J</kbd> <kbd>K</kbd></td><td><kbd>Q</kbd> <kbd>S</kbd> <kbd>D</kbd> <kbd>F</kbd> <kbd>G</kbd> <kbd>H</kbd> <kbd>J</kbd> <kbd>K</kbd></td><td>Joue la mélodie note par note, les 8 éléments de batterie, ou vos 8 bruitages enregistrés. Sur l'écran tactile, glissez le doigt pour faire un glissando !</td></tr>
+          <tr><td><strong>8 Notes / Batterie / Techno / Bruitages</strong></td><td><kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> <kbd>F</kbd> <kbd>G</kbd> <kbd>H</kbd> <kbd>J</kbd> <kbd>K</kbd></td><td><kbd>Q</kbd> <kbd>S</kbd> <kbd>D</kbd> <kbd>F</kbd> <kbd>G</kbd> <kbd>H</kbd> <kbd>J</kbd> <kbd>K</kbd></td><td>Joue la mélodie note par note avec <strong>durée exacte</strong> (un appui bref coupe la note immédiatement, un appui long la tient), les 8 éléments Batterie, les 8 pads <strong>Techno Boum-Boum</strong> (Boum 909, Hard Kick, Sub Bass, Rumble Berlin, Clap, Hat, Ride, Laser Acid), ou vos 8 bruitages. Sur l'écran tactile, glissez le doigt pour faire un glissando !</td></tr>
           <tr><td><strong>Octave (-1 / 0 / +1)</strong></td><td><kbd>Z</kbd> / <kbd>X</kbd></td><td><kbd>W</kbd> / <kbd>X</kbd></td><td>Rend la mélodie plus grave ou plus aiguë.</td></tr>
         </tbody>
       </table>
@@ -319,9 +323,24 @@ export function buildKlaSynthGuideHtml(): string {
           </ul>
         </li>
         <li>
-          <strong>Jouez avec l'expressivité des vrais instruments :</strong>
+          <strong>Personnalisez chaque instrument avec ses propres effets (barre Étage 2 ou touche <kbd>/</kbd>) :</strong>
           <ul>
-            <li>Sur le <strong>Violon, Violoncelle, Trombone, Saxo, Flûte, Accordéon, Orgue et Nappe</strong>, <em>maintenez la touche appuyée</em> pour prolonger la note comme avec un vrai archet ou un vrai souffle.</li>
+            <li>Sur le <strong>Stylophone</strong> ou la <strong>Guitare électrique</strong> : activez <strong>Rock</strong> + un peu d'<strong>Écho</strong> pour un son moderne et percutant.</li>
+            <li>Sur le <strong>Piano</strong>, la <strong>Harpe</strong> ou les <strong>Cordes</strong> : essayez l'ambiance <strong>Spatial</strong> (Écho + Chœur) ou <strong>Doux Lo-Fi</strong> pour des accords chaleureux.</li>
+            <li>Sur <strong>Techno Boum-Boum</strong> : gardez le <strong>Volume à 85–95 %</strong> et testez un peu de <strong>Rock</strong> (25–40 %) pour un gros kick de club bien puissant !</li>
+          </ul>
+        </li>
+        <li>
+          <strong>Réussissez des enregistrements micro nets et créatifs :</strong>
+          <ul>
+            <li>Parlez ou tapez à <strong>15–20 cm du micro</strong> : KlaSynth supprime automatiquement le silence au début et à la fin, puis normalise le volume.</li>
+            <li>Ajustez ensuite chaque extrait directement dans le <strong>Studio Micro</strong> : montez ou baissez son <strong>Volume</strong> (jusqu'à 150 %), changez sa <strong>Hauteur</strong> (voix grave ou cartoon) et appliquez un effet (<strong>Écho</strong> pour la voix, <strong>Robot</strong> ou <strong>Radio</strong> pour l'électro, <strong>Inversé</strong> pour un effet surprise avant un refrain).</li>
+          </ul>
+        </li>
+        <li>
+          <strong>Jouez avec la durée exacte des notes :</strong>
+          <ul>
+            <li>Sur <strong>tous les instruments</strong> (y compris le <strong>Stylophone</strong>, le <strong>Violon</strong>, le <strong>Piano</strong> et les <strong>Synthés</strong>), la note dure <em>exactement</em> le temps de votre appui : tapez brièvement pour un rythme sec et piqué, ou restez appuyé pour une belle note tenue.</li>
             <li>Activez <strong>Arpège ↑</strong> ou <strong>Arpège ↕</strong> sur la <strong>Harpe</strong>, le <strong>Kalimba</strong> ou le <strong>Piano</strong> pour obtenir instantanément un accompagnement fluide sans effort.</li>
             <li>Pour les transitions en direct, maintenez <strong>Montée filtre (I)</strong> sur les temps 13 à 16, puis relâchez pile sur le temps 1 !</li>
           </ul>
@@ -332,9 +351,9 @@ export function buildKlaSynthGuideHtml(): string {
       </div>
     </section>
 
-    <!-- 4. 5 EXEMPLES DE MUSIQUES POUR COMMENCER -->
+    <!-- 4. 6 EXEMPLES DE MUSIQUES POUR COMMENCER -->
     <section class="card">
-      <h2>4. 5 exemples de musiques faciles pour commencer tout de suite</h2>
+      <h2>4. 6 exemples de musiques faciles pour commencer tout de suite</h2>
 
       <div class="example-card">
         <div class="example-header">
@@ -388,13 +407,26 @@ export function buildKlaSynthGuideHtml(): string {
 
       <div class="example-card">
         <div class="example-header">
-          <span class="example-title">5. Création Originale avec vos Bruitages (Voix / Micro)</span>
+          <span class="example-title">5. Création Originale avec vos Bruitages (Voix / Micro + Effets)</span>
           <span class="example-meta">Gamme : Sol Majeur · 96 BPM · Réverbe 25%</span>
         </div>
         <ul>
-          <li>Ouvrez <strong>Bruitages (Micro)</strong> : enregistrez un claquement de doigts sur la case 1, un petit mot ou un « hey ! » sur la case 2, et un bruit d'objet (verre, stylo…) sur la case 3.</li>
+          <li>Ouvrez <strong>Bruitages (Micro)</strong> : enregistrez un claquement de doigts sur la case 1, un petit mot ou un « hey ! » sur la case 2 (avec l'effet <strong>Écho</strong> ou <strong>Radio</strong>), et un bruit d'objet sur la case 3 (en mode <strong>Inversé</strong>).</li>
           <li>Sélectionnez l'instrument <strong>Bruitages</strong>, placez votre claquement sur les cases <strong>5</strong> et <strong>13</strong>, et votre « hey ! » sur la case <strong>15</strong>.</li>
-          <li>Ajoutez par-dessus un <strong>Piano électrique</strong> avec les accords <strong>G → Em → C → D</strong> (<kbd>Q</kbd> → <kbd>Y</kbd> → <kbd>R</kbd> → <kbd>T</kbd>).</li>
+          <li>Ajoutez par-dessus un <strong>Piano électrique</strong> (effet <strong>Chœur</strong> activé) avec les accords <strong>G → Em → C → D</strong> (<kbd>Q</kbd> → <kbd>Y</kbd> → <kbd>R</kbd> → <kbd>T</kbd>).</li>
+        </ul>
+      </div>
+
+      <div class="example-card">
+        <div class="example-header">
+          <span class="example-title">6. Soirée Techno Boum-Boum (Club 4/4 &amp; Acid)</span>
+          <span class="example-meta">Gamme : Mi Mineur · 132 BPM · Réverbe 20% · Filtre 95%</span>
+        </div>
+        <ul>
+          <li>Choisissez l'instrument <strong>Techno Boum-Boum</strong> (dans la bibliothèque <kbd>7</kbd> ou via le rythme tout prêt <strong>Techno Boum-Boum</strong> dans <kbd>8</kbd>).</li>
+          <li>Cliquez sur le bouton <strong>4× Boum</strong> dans la boucle 16 temps : les 4 gros kicks <strong>1, 5, 9, 13</strong> se posent tout seuls !</li>
+          <li>Ajoutez le <strong>Hat Techno</strong> sur les contre-temps <strong>3, 7, 11, 15</strong> et quelques <strong>Laser Acid</strong> sur <strong>4, 10, 14</strong>.</li>
+          <li>Par-dessus, sélectionnez <strong>Basse Synthé</strong> (avec <strong>Écho</strong> activé) ou <strong>Stylophone</strong> (avec <strong>Rock</strong> activé) et jouez des notes courtes sur <kbd>A</kbd>/<kbd>Q</kbd>, <kbd>D</kbd> et <kbd>G</kbd>. Maintenez <kbd>I</kbd> (Montée filtre) 4 temps puis relâchez pour le drop !</li>
         </ul>
       </div>
     </section>

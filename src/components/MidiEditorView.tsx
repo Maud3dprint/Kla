@@ -17,6 +17,7 @@ import {
   getContrastText,
   getInstrumentById,
   MIDI_DURATION_OPTIONS,
+  TECHNO_PADS,
   transposeNote,
 } from '../data/musicTheory';
 import {
@@ -102,6 +103,18 @@ export const MidiEditorView: React.FC<MidiEditorViewProps> = ({
       }));
     }
 
+    if (activeInstrument === 'techno_kick') {
+      return TECHNO_PADS.map((pad) => ({
+        rowKey: pad.id,
+        label: pad.shortName,
+        sub: pad.name,
+        type: 'techno' as const,
+        notes: [pad.id],
+        fullLabel: pad.name,
+        duration: '16n',
+      }));
+    }
+
     if (activeInstrument === 'sampler') {
       return CUSTOM_SAMPLE_SLOTS.map((slot) => {
         const meta = customSamples[slot.id];
@@ -160,6 +173,20 @@ export const MidiEditorView: React.FC<MidiEditorViewProps> = ({
         const idx = DRUM_PADS.findIndex((p) => p.id === ev.notes[0]);
         if (idx === -1) return;
         const next = DRUM_PADS[(idx + delta + DRUM_PADS.length) % DRUM_PADS.length];
+        const updated = {
+          notes: [next.id],
+          label: next.shortName,
+          fullLabel: next.name,
+        };
+        onUpdateEvent(ev.id, updated);
+        onPreviewEvent({ ...ev, ...updated });
+        return;
+      }
+
+      if (ev.type === 'techno') {
+        const idx = TECHNO_PADS.findIndex((p) => p.id === ev.notes[0]);
+        if (idx === -1) return;
+        const next = TECHNO_PADS[(idx + delta + TECHNO_PADS.length) % TECHNO_PADS.length];
         const updated = {
           notes: [next.id],
           label: next.shortName,
@@ -239,6 +266,16 @@ export const MidiEditorView: React.FC<MidiEditorViewProps> = ({
           notes: ['kick'],
           label: 'Grosse c.',
           fullLabel: 'Grosse caisse',
+          duration: '16n',
+        };
+      } else if (instId === 'techno_kick') {
+        payload = {
+          step,
+          instrument: 'techno_kick',
+          type: 'techno',
+          notes: ['kick909'],
+          label: 'Boum 909',
+          fullLabel: 'Boum 909 Club',
           duration: '16n',
         };
       } else if (instId === 'sampler') {
@@ -357,7 +394,12 @@ export const MidiEditorView: React.FC<MidiEditorViewProps> = ({
           handleShiftPitch(selectedEvent, 1);
           return;
         }
-        if (code === 'KeyD' && selectedEvent.type !== 'drum' && selectedEvent.type !== 'sample') {
+        if (
+          code === 'KeyD' &&
+          selectedEvent.type !== 'drum' &&
+          selectedEvent.type !== 'techno' &&
+          selectedEvent.type !== 'sample'
+        ) {
           e.preventDefault();
           const idx = MIDI_DURATION_OPTIONS.findIndex((o) => o.id === (selectedEvent.duration || '4n'));
           const nextOpt = MIDI_DURATION_OPTIONS[(idx + 1) % MIDI_DURATION_OPTIONS.length];
@@ -876,7 +918,9 @@ export const MidiEditorView: React.FC<MidiEditorViewProps> = ({
               </div>
 
               {/* Durée de la note (touche D) */}
-              {selectedEvent.type !== 'drum' && selectedEvent.type !== 'sample' && (
+              {selectedEvent.type !== 'drum' &&
+                selectedEvent.type !== 'techno' &&
+                selectedEvent.type !== 'sample' && (
                 <div className="flex items-center gap-1" title="Changer la durée (touche D)">
                   <select
                     value={selectedEvent.duration || '4n'}

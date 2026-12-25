@@ -58,6 +58,7 @@ export const KeyboardGuideModal: React.FC<KeyboardGuideModalProps> = ({
   const kFilL = getKeyLabel('Semicolon', layout);
   const kFilR = getKeyLabel('Quote', layout);
   const kLane = getKeyLabel('KeyM', layout);
+  const kSlash = getKeyLabel('Slash', layout);
   const kBackquote = getKeyLabel('Backquote', layout);
   const kAddMidi = getKeyLabel('KeyA', layout);
 
@@ -116,7 +117,7 @@ export const KeyboardGuideModal: React.FC<KeyboardGuideModalProps> = ({
                 Guide complet KlaSynth à télécharger
               </div>
               <p className="text-[11px] text-[#1E3A5F] leading-snug mt-0.5">
-                Toutes les touches clavier, chaque bouton expliqué, secrets pour de beaux sons et 5 exemples de morceaux pas à pas.
+                Toutes les touches clavier, Volume &amp; Effets par instrument, Techno Boum-Boum, Studio Micro pro et 6 exemples de morceaux pas à pas.
               </p>
             </div>
           </div>
@@ -153,9 +154,14 @@ export const KeyboardGuideModal: React.FC<KeyboardGuideModalProps> = ({
           </div>
 
           <div className="flex items-center justify-between gap-3 bg-[#EFF3F7] border border-[#C2CFD9] rounded-lg px-3 py-2">
-            <span className="text-xs font-bold text-[#059669] whitespace-nowrap">
-              Mélodie / Batterie / Bruitages
-            </span>
+            <div>
+              <span className="text-xs font-bold text-[#059669] whitespace-nowrap">
+                Mélodie / Batterie / Techno / Bruitages
+              </span>
+              <span className="block text-[10px] text-[#475569]">
+                Appui court = note courte · Appui long = note tenue
+              </span>
+            </div>
             <div className="flex items-center gap-1">
               {melodyKeys.map((k) => (
                 <kbd
@@ -181,11 +187,11 @@ export const KeyboardGuideModal: React.FC<KeyboardGuideModalProps> = ({
             </div>
             <div className="bg-[#EFF3F7] border border-[#C2CFD9] rounded-lg p-2">
               <div className="font-mono-tabular text-xs font-bold text-[#0284C7]">7</div>
-              <div className="text-[11px] text-[#475569]">Bibliothèque 29 sons</div>
+              <div className="text-[11px] text-[#475569]">Bibliothèque 30 sons (Techno…)</div>
             </div>
             <div className="bg-[#EFF3F7] border border-[#C2CFD9] rounded-lg p-2">
               <div className="font-mono-tabular text-xs font-bold text-[#B45309]">8</div>
-              <div className="text-[11px] text-[#475569]">Rythmes tout prêts</div>
+              <div className="text-[11px] text-[#475569]">Rythmes tout prêts (6 styles)</div>
             </div>
             <div className="bg-[#EFF3F7] border border-[#C2CFD9] rounded-lg p-2">
               <div className="font-mono-tabular text-xs font-bold text-[#059669]">9</div>
@@ -197,17 +203,17 @@ export const KeyboardGuideModal: React.FC<KeyboardGuideModalProps> = ({
             </div>
             <div className="bg-[#EFF3F7] border border-[#C2CFD9] rounded-lg p-2">
               <div className="font-mono-tabular text-xs font-bold text-[#EC4899]">{kMinus}</div>
-              <div className="text-[11px] text-[#475569]">Studio Micro &amp; Bruitages</div>
+              <div className="text-[11px] text-[#475569]">Studio Micro &amp; 7 effets</div>
             </div>
             <div className="bg-[#EFF3F7] border border-[#C2CFD9] rounded-lg p-2">
-              <div className="font-mono-tabular text-xs font-bold text-[#17212E]">Tab</div>
-              <div className="text-[11px] text-[#475569]">Basculer Jouer ↔ MIDI</div>
+              <div className="font-mono-tabular text-xs font-bold text-[#7C3AED]">{kSlash} · Shift+↓↑</div>
+              <div className="text-[11px] text-[#475569]">Effets &amp; Volume instrument</div>
             </div>
             <div className="bg-[#EFF3F7] border border-[#C2CFD9] rounded-lg p-2">
               <div className="font-mono-tabular text-xs font-bold text-[#17212E]">
-                {kBracketL} · {kBracketR}
+                Tab · {kBracketL} {kBracketR}
               </div>
-              <div className="text-[11px] text-[#475569]">Gamme préc. / suiv.</div>
+              <div className="text-[11px] text-[#475569]">Jouer↔MIDI · Gammes</div>
             </div>
           </div>
         </div>

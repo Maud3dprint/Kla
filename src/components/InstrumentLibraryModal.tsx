@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Loader2, Music, X } from 'lucide-react';
 import { SampleStatusMap } from '../audio/AudioEngine';
 import { getContrastText, INSTRUMENT_CATEGORIES, INSTRUMENTS } from '../data/musicTheory';
@@ -32,6 +32,7 @@ export const InstrumentLibraryModal: React.FC<InstrumentLibraryModalProps> = ({
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<InstrumentCategory | 'tous'>('tous');
   const [focusedIndex, setFocusedIndex] = useState<number>(0);
+  const gridContainerRef = useRef<HTMLDivElement | null>(null);
 
   const visibleInstruments = useMemo(
     () =>
@@ -46,6 +47,14 @@ export const InstrumentLibraryModal: React.FC<InstrumentLibraryModalProps> = ({
     const activeIdx = visibleInstruments.findIndex((i) => i.id === activeInstrument);
     setFocusedIndex(activeIdx >= 0 ? activeIdx : 0);
   }, [open, selectedCategory, visibleInstruments, activeInstrument]);
+
+  useEffect(() => {
+    if (!open) return;
+    const el = gridContainerRef.current?.querySelector(
+      `[data-inst-idx="${focusedIndex}"]`
+    ) as HTMLElement | null;
+    el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [open, focusedIndex]);
 
   useEffect(() => {
     if (!open) return;
@@ -131,26 +140,25 @@ export const InstrumentLibraryModal: React.FC<InstrumentLibraryModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#17212E]/50 backdrop-blur-sm p-3 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#17212E]/50 backdrop-blur-sm p-2 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl max-h-[90dvh] flex flex-col rounded-2xl bg-[#E6ECF2] border border-[#BDCAD7] shadow-2xl text-[#17212E] overflow-hidden"
+        className="w-full max-w-4xl max-h-[94dvh] flex flex-col rounded-2xl bg-[#E6ECF2] border border-[#BDCAD7] shadow-2xl text-[#17212E] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-3 border-b border-[#C2CFD9]">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Music className="w-5 h-5 text-[#0284C7] shrink-0" />
+        <div className="shrink-0 flex items-center justify-between gap-2 px-3 sm:px-4 py-2 sm:py-3 [@media(max-height:540px)]:py-1.5 border-b border-[#C2CFD9]">
+          <div className="flex items-center gap-2 min-w-0">
+            <Music className="w-4 h-4 sm:w-5 sm:h-5 text-[#0284C7] shrink-0" />
             <div className="min-w-0">
-              <h2 className="text-sm sm:text-base font-bold truncate text-[#17212E]">
-                Bibliothèque d&apos;instruments ({INSTRUMENTS.length} vrais sons)
+              <h2 className="text-xs sm:text-base font-bold truncate text-[#17212E]">
+                Bibliothèque d&apos;instruments ({INSTRUMENTS.length} vrais sons) — Touche{' '}
+                <span className="text-[#0284C7]">{targetSlotIndex + 1}</span>
               </h2>
-              <p className="text-[11px] text-[#475569] truncate">
-                Placer sur la touche{' '}
-                <strong className="text-[#17212E]">{targetSlotIndex + 1}</strong> · Clavier :{' '}
-                <strong className="text-[#17212E]">←→↑↓</strong> choisir ·{' '}
+              <p className="text-[10px] sm:text-[11px] text-[#475569] truncate">
+                Clavier : <strong className="text-[#17212E]">←→↑↓</strong> choisir ·{' '}
                 <strong className="text-[#17212E]">Tab</strong> famille ·{' '}
-                <strong className="text-[#17212E]">1–6</strong> emplacement ·{' '}
+                <strong className="text-[#17212E]">1–6</strong> touche ·{' '}
                 <strong className="text-[#17212E]">Entrée</strong> valider
               </p>
             </div>
@@ -171,11 +179,11 @@ export const InstrumentLibraryModal: React.FC<InstrumentLibraryModalProps> = ({
         </div>
 
         {/* Onglets par famille (touche Tab) */}
-        <div className="shrink-0 flex items-center gap-1.5 px-4 py-2.5 border-b border-[#C2CFD9] overflow-x-auto bg-[#DCE4ED]/60">
+        <div className="shrink-0 flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 [@media(max-height:540px)]:py-1 border-b border-[#C2CFD9] overflow-x-auto bg-[#DCE4ED]/60">
           <button
             type="button"
             onClick={() => setSelectedCategory('tous')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`px-2.5 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               selectedCategory === 'tous'
                 ? 'bg-[#17212E] text-white'
                 : 'bg-[#EFF3F7] text-[#334155] hover:bg-[#DFE7EF] border border-[#BDCAD7]'
@@ -188,7 +196,7 @@ export const InstrumentLibraryModal: React.FC<InstrumentLibraryModalProps> = ({
               key={cat.id}
               type="button"
               onClick={() => setSelectedCategory(cat.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-2.5 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 selectedCategory === cat.id
                   ? 'bg-[#17212E] text-white'
                   : 'bg-[#EFF3F7] text-[#334155] hover:bg-[#DFE7EF] border border-[#BDCAD7]'
@@ -199,78 +207,84 @@ export const InstrumentLibraryModal: React.FC<InstrumentLibraryModalProps> = ({
           ))}
         </div>
 
-        {/* Grille colorée : 1 couleur unique par instrument */}
-        <div className="flex-1 overflow-y-auto p-3 sm:p-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 bg-[#D8E0E8]/60">
-          {visibleInstruments.map((inst, idx) => {
-            const color = inst.accentColor;
-            const contrast = getContrastText(color);
-            const isActive = activeInstrument === inst.id;
-            const isFocused = idx === focusedIndex;
-            const assignedSlotIdx = quickSlots.indexOf(inst.id);
-            const isLoading = sampleStatus[inst.id] === 'loading';
+        {/* Conteneur défilable séparé de la grille CSS pour ne jamais écraser ni couper les cartes */}
+        <div
+          ref={gridContainerRef}
+          className="flex-1 min-h-0 overflow-y-auto p-2.5 sm:p-4 bg-[#D8E0E8]/60"
+        >
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+            {visibleInstruments.map((inst, idx) => {
+              const color = inst.accentColor;
+              const contrast = getContrastText(color);
+              const isActive = activeInstrument === inst.id;
+              const isFocused = idx === focusedIndex;
+              const assignedSlotIdx = quickSlots.indexOf(inst.id);
+              const isLoading = sampleStatus[inst.id] === 'loading';
 
-            return (
-              <button
-                key={inst.id}
-                type="button"
-                onMouseEnter={() => setFocusedIndex(idx)}
-                onClick={() => {
-                  onPickInstrument(inst.id, targetSlotIndex);
-                  onClose();
-                }}
-                style={{
-                  borderColor: isActive ? color : `${color}70`,
-                  backgroundColor: isActive ? `${color}24` : '#EFF3F7',
-                  boxShadow: isActive ? `0 0 0 1px ${color} inset` : undefined,
-                }}
-                className={`relative rounded-xl border p-2.5 pt-3.5 text-left flex flex-col justify-between gap-1.5 transition-all cursor-pointer overflow-hidden hover:brightness-[0.97] shadow-xs ${
-                  isFocused ? 'ring-2 ring-[#17212E] ring-offset-1 ring-offset-[#D8E0E8]' : ''
-                }`}
-              >
-                <div
-                  className="absolute top-0 left-0 right-0 h-[4px]"
-                  style={{ backgroundColor: color }}
-                  aria-hidden="true"
-                />
+              return (
+                <button
+                  key={inst.id}
+                  data-inst-idx={idx}
+                  type="button"
+                  onMouseEnter={() => setFocusedIndex(idx)}
+                  onClick={() => {
+                    onPickInstrument(inst.id, targetSlotIndex);
+                    onClose();
+                  }}
+                  style={{
+                    borderColor: isActive ? color : `${color}70`,
+                    backgroundColor: isActive ? `${color}24` : '#EFF3F7',
+                    boxShadow: isActive ? `0 0 0 1px ${color} inset` : undefined,
+                  }}
+                  className={`relative rounded-xl border px-2.5 pb-2.5 pt-3 text-left flex flex-col justify-start gap-1 transition-all cursor-pointer hover:brightness-[0.97] shadow-xs ${
+                    isFocused ? 'ring-2 ring-[#17212E] ring-offset-1 ring-offset-[#D8E0E8]' : ''
+                  }`}
+                >
+                  <div
+                    className="absolute top-0 left-0 right-0 h-[4px] rounded-t-xl"
+                    style={{ backgroundColor: color }}
+                    aria-hidden="true"
+                  />
 
-                <div className="flex items-start justify-between gap-1.5 w-full">
-                  <span className="text-xs sm:text-[13px] font-bold leading-snug text-[#17212E]">
-                    {inst.name}
-                  </span>
+                  <div className="flex items-start justify-between gap-1.5 w-full">
+                    <span className="text-xs sm:text-[13px] font-bold leading-snug text-[#17212E] break-words">
+                      {inst.name}
+                    </span>
 
-                  <div className="flex items-center gap-1 shrink-0">
-                    {isLoading && (
-                      <Loader2
-                        className="w-3 h-3 animate-spin"
-                        style={{ color: contrast === '#17212E' ? '#17212E' : color }}
-                      />
-                    )}
-                    {assignedSlotIdx !== -1 && (
-                      <span
-                        style={{
-                          backgroundColor: color,
-                          color: contrast,
-                        }}
-                        className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded"
-                      >
-                        {assignedSlotIdx + 1}
-                      </span>
-                    )}
-                    {isActive && (
-                      <Check
-                        className="w-3.5 h-3.5"
-                        style={{ color: contrast === '#17212E' ? '#17212E' : color }}
-                      />
-                    )}
+                    <div className="flex items-center gap-1 shrink-0">
+                      {isLoading && (
+                        <Loader2
+                          className="w-3 h-3 animate-spin"
+                          style={{ color: contrast === '#17212E' ? '#17212E' : color }}
+                        />
+                      )}
+                      {assignedSlotIdx !== -1 && (
+                        <span
+                          style={{
+                            backgroundColor: color,
+                            color: contrast,
+                          }}
+                          className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded leading-none"
+                        >
+                          {assignedSlotIdx + 1}
+                        </span>
+                      )}
+                      {isActive && (
+                        <Check
+                          className="w-3.5 h-3.5"
+                          style={{ color: contrast === '#17212E' ? '#17212E' : color }}
+                        />
+                      )}
+                    </div>
                   </div>
-                </div>
 
-                <p className="text-[11px] text-[#475569] leading-snug line-clamp-2">
-                  {inst.description}
-                </p>
-              </button>
-            );
-          })}
+                  <p className="text-[11px] text-[#475569] leading-snug">
+                    {inst.description}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>

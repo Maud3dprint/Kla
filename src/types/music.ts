@@ -27,6 +27,7 @@ export type InstrumentId =
   | 'synth_brass'
   | 'synth_bass'
   | 'drums'
+  | 'techno_kick'
   | 'sampler';
 
 export type InstrumentCategory =
@@ -62,6 +63,25 @@ export type CustomSampleId =
   | 'sample_6'
   | 'sample_7';
 
+export type TechnoPadId =
+  | 'kick909'
+  | 'hardkick'
+  | 'subbass'
+  | 'rumble'
+  | 'clap909'
+  | 'hatoff'
+  | 'ride909'
+  | 'acidzap';
+
+export type SampleEffectPreset =
+  | 'normal'
+  | 'echo'
+  | 'robot'
+  | 'radio'
+  | 'deep'
+  | 'chipmunk'
+  | 'reverse';
+
 export interface CustomSampleMeta {
   id: CustomSampleId;
   index: number;
@@ -69,6 +89,9 @@ export interface CustomSampleMeta {
   durationSec: number;
   updatedAt: number;
   source: 'mic' | 'file';
+  gain?: number; // 10..150 (default 100)
+  pitch?: number; // 0.5..1.8 (default 1.0)
+  effect?: SampleEffectPreset; // default 'normal'
 }
 
 export interface InstrumentConfig {
@@ -77,7 +100,7 @@ export interface InstrumentConfig {
   shortName: string;
   category: InstrumentCategory;
   description: string;
-  kind: 'melodic' | 'drums' | 'sampler';
+  kind: 'melodic' | 'drums' | 'techno' | 'sampler';
   accentColor: string;
   /** SoundFont folder name on MusyngKite when using studio GM multi-samples */
   soundfont?: string;
@@ -126,6 +149,16 @@ export interface DrumPadConfig {
   shortName: string;
 }
 
+export interface TechnoPadConfig {
+  id: TechnoPadId;
+  index: number;
+  code: string;
+  qwertyLabel: string;
+  azertyLabel: string;
+  name: string;
+  shortName: string;
+}
+
 export interface CustomSampleSlotConfig {
   id: CustomSampleId;
   index: number;
@@ -148,7 +181,7 @@ export interface LooperNoteEvent {
   id: string;
   step: number;
   instrument: InstrumentId;
-  type: 'chord' | 'note' | 'drum' | 'sample';
+  type: 'chord' | 'note' | 'drum' | 'techno' | 'sample';
   notes: string[];
   label: string;
   fullLabel: string;
@@ -165,6 +198,13 @@ export interface PresetGroove {
   events: Omit<LooperNoteEvent, 'id'>[];
 }
 
+export interface TrackFxSettings {
+  echo: number;   // 0..100 (Écho rythmé)
+  chorus: number; // 0..100 (Chœur / ampleur stéréo)
+  drive: number;  // 0..100 (Rock / saturation chaleureuse)
+  tone: number;   // 0..100 (Clarté / douceur : 100 = brillant, 35 = feutré)
+}
+
 export interface SavedSong {
   id: string;
   name: string;
@@ -175,6 +215,7 @@ export interface SavedSong {
   filter: number;
   quickSlots: InstrumentId[];
   trackVolumes: Partial<Record<InstrumentId, number>>;
+  trackFx?: Partial<Record<InstrumentId, TrackFxSettings>>;
   events: LooperNoteEvent[];
 }
 

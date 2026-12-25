@@ -1,7 +1,22 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Mic, Play, Square, Trash2, Upload, Volume2, X } from 'lucide-react';
+import { Mic, Play, Sparkles, Square, Trash2, Upload, Volume2, X } from 'lucide-react';
 import { CUSTOM_SAMPLE_SLOTS } from '../data/musicTheory';
-import { CustomSampleId, CustomSampleMeta, KeyboardLayout } from '../types/music';
+import {
+  CustomSampleId,
+  CustomSampleMeta,
+  KeyboardLayout,
+  SampleEffectPreset,
+} from '../types/music';
+
+const SAMPLE_EFFECT_OPTIONS: Array<{ id: SampleEffectPreset; label: string }> = [
+  { id: 'normal', label: 'Normal' },
+  { id: 'echo', label: 'Écho' },
+  { id: 'robot', label: 'Robot' },
+  { id: 'radio', label: 'Radio' },
+  { id: 'deep', label: 'Grave' },
+  { id: 'chipmunk', label: 'Aigu' },
+  { id: 'reverse', label: 'Inversé' },
+];
 
 interface SampleStudioModalProps {
   open: boolean;
@@ -15,6 +30,11 @@ interface SampleStudioModalProps {
     source: 'mic' | 'file'
   ) => Promise<void>;
   onRenameSample: (slotId: CustomSampleId, name: string) => void;
+  onUpdateSampleSettings: (
+    slotId: CustomSampleId,
+    patch: { gain?: number; pitch?: number; effect?: SampleEffectPreset },
+    preview?: boolean
+  ) => void;
   onDeleteSample: (slotId: CustomSampleId) => void;
   onPreviewSample: (slotId: CustomSampleId) => void;
   onActivateSamplerInstrument: () => void;
@@ -27,6 +47,7 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
   customSamples,
   onSaveSampleBlob,
   onRenameSample,
+  onUpdateSampleSettings,
   onDeleteSample,
   onPreviewSample,
   onActivateSamplerInstrument,
@@ -84,7 +105,21 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
       }
 
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        // Capture musicale propre (désactive la compression téléphonique qui dégrade le son sur Android)
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: false,
+              noiseSuppression: false,
+              autoGainControl: false,
+              channelCount: 1,
+              sampleRate: 48000,
+            },
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        }
         streamRef.current = stream;
 
         // Live microphone meter
@@ -116,8 +151,8 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
               : undefined;
 
         const recorder = preferredMime
-          ? new MediaRecorder(stream, { mimeType: preferredMime })
-          : new MediaRecorder(stream);
+          ? new MediaRecorder(stream, { mimeType: preferredMime, audioBitsPerSecond: 192000 })
+          : new MediaRecorder(stream, { audioBitsPerSecond: 192000 });
 
         chunksRef.current = [];
         recorder.ondataavailable = (ev) => {
@@ -415,8 +450,9 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto p-3 sm:p-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-[#D8E0E8]/60">
-          {CUSTOM_SAMPLE_SLOTS.map((slot, idx) => {
+        <div className="flex-1 min-h-0 overflow-y-auto p-2.5 sm:p-4 bg-[#D8E0E8]/60">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {CUSTOM_SAMPLE_SLOTS.map((slot, idx) => {
             const meta = customSamples[slot.id];
             const isRecThis = recordingSlot === slot.id;
             const isBusy = busySlot === slot.id;
@@ -530,15 +566,87 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
                   )}
                 </div>
 
-                {!meta && (
+                {meta ? (
+                  <div className="pt-1.5 border-t border-[#D2DCE6] space-y-1.5">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="flex flex-col gap-0.5">
+                        <div className="flex items-center justify-between text-[10px]">
+                          <span className="font-semibold text-[#334155]">Volume</span>
+                          <span className="font-mono-tabular font-bold text-[#17212E]">
+                            {meta.gain ?? 100}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={10}
+                          max={150}
+                          value={meta.gain ?? 100}
+                          onChange={(e) =>
+                            onUpdateSampleSettings(slot.id, { gain: Number(e.target.value) }, false)
+                          }
+                          aria-label={`Volume ${meta.name}`}
+                          className="hardware-fader w-full"
+                        />
+                      </div>
+
+                      <div className="flex flex-col gap-0.5">
+                        <div className="flex items-center justify-between text-[10px]">
+                          <span className="font-semibold text-[#334155]">Hauteur</span>
+                          <span className="font-mono-tabular font-bold text-[#17212E]">
+                            ×{(meta.pitch ?? 1).toFixed(2)}
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={50}
+                          max={180}
+                          value={Math.round((meta.pitch ?? 1) * 100)}
+                          onChange={(e) =>
+                            onUpdateSampleSettings(
+                              slot.id,
+                              { pitch: Number(e.target.value) / 100 },
+                              false
+                            )
+                          }
+                          aria-label={`Hauteur ${meta.name}`}
+                          className="hardware-fader w-full"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1">
+                      <Sparkles className="w-3 h-3 text-[#EC4899] shrink-0" />
+                      {SAMPLE_EFFECT_OPTIONS.map((opt) => {
+                        const activeEff = (meta.effect ?? 'normal') === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() =>
+                              onUpdateSampleSettings(slot.id, { effect: opt.id }, true)
+                            }
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold transition-colors cursor-pointer ${
+                              activeEff
+                                ? 'bg-[#EC4899] text-white'
+                                : 'bg-[#E6ECF2] hover:bg-[#D5DFE9] border border-[#BDCAD7] text-[#334155]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
                   <div className="flex items-center gap-1 text-[10px] text-[#556578]">
                     <Volume2 className="w-3 h-3 shrink-0" />
-                    <span>Emplacement libre · Touche {keyLegend} en direct</span>
+                    <span>Emplacement libre · Touche {keyLegend} en direct (nettoyage auto)</span>
                   </div>
                 )}
               </div>
             );
           })}
+          </div>
         </div>
       </div>
     </div>

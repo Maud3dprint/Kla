@@ -6,6 +6,8 @@ import {
   DRUM_SEQUENCER_LANES,
   getContrastText,
   getInstrumentById,
+  TECHNO_PADS,
+  TECHNO_SEQUENCER_LANES,
 } from '../data/musicTheory';
 import {
   CustomSampleId,
@@ -15,6 +17,7 @@ import {
   InstrumentId,
   KeyboardLayout,
   LooperNoteEvent,
+  TechnoPadId,
 } from '../types/music';
 import { getKeyLabel } from '../utils/keyboardMap';
 
@@ -23,6 +26,9 @@ interface SequencerFxDeckProps {
   keyboardLayout: KeyboardLayout;
   activeDrumLane: DrumPadId;
   onSelectDrumLane: (lane: DrumPadId) => void;
+  activeTechnoLane: TechnoPadId;
+  onSelectTechnoLane: (lane: TechnoPadId) => void;
+  onFillTechno4x4: () => void;
   activeSampleLane: CustomSampleId;
   onSelectSampleLane: (lane: CustomSampleId) => void;
   customSamples: Partial<Record<CustomSampleId, CustomSampleMeta>>;
@@ -57,6 +63,9 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
   keyboardLayout,
   activeDrumLane,
   onSelectDrumLane,
+  activeTechnoLane,
+  onSelectTechnoLane,
+  onFillTechno4x4,
   activeSampleLane,
   onSelectSampleLane,
   customSamples,
@@ -134,6 +143,39 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
                     </button>
                   );
                 })}
+              </div>
+            ) : activeInstrument === 'techno_kick' ? (
+              <div className="flex items-center gap-1 min-w-0">
+                <div
+                  className="flex items-center gap-0.5 bg-[#D8E0E8] p-0.5 rounded-md border border-[#BDCAD7] overflow-hidden"
+                  title={`Changer de piste Techno (touche ${kLane})`}
+                >
+                  {TECHNO_SEQUENCER_LANES.map((laneId) => {
+                    const pad = TECHNO_PADS.find((p) => p.id === laneId)!;
+                    const active = activeTechnoLane === laneId;
+                    return (
+                      <button
+                        key={laneId}
+                        type="button"
+                        onClick={() => onSelectTechnoLane(laneId)}
+                        style={active ? { backgroundColor: color, color: contrastText } : undefined}
+                        className={`px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded text-[10px] transition-colors whitespace-nowrap cursor-pointer ${
+                          active ? 'font-bold' : 'font-medium text-[#475569] hover:text-[#17212E]'
+                        }`}
+                      >
+                        {pad.shortName}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={onFillTechno4x4}
+                  title="Poser automatiquement un rythme Boum-Boum Techno sur les temps 1, 5, 9 et 13"
+                  className="px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded bg-[#1E293B] hover:bg-[#334155] text-white text-[10px] font-bold whitespace-nowrap cursor-pointer shrink-0"
+                >
+                  4× Boum
+                </button>
               </div>
             ) : activeInstrument === 'sampler' ? (
               <select
@@ -215,6 +257,9 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
                   if (activeInstrument === 'drums') {
                     return ev.notes[0] === activeDrumLane;
                   }
+                  if (activeInstrument === 'techno_kick') {
+                    return ev.notes[0] === activeTechnoLane;
+                  }
                   if (activeInstrument === 'sampler') {
                     return ev.notes[0] === activeSampleLane;
                   }
@@ -267,7 +312,9 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
                       }`}
                     >
                       {hasActiveHit
-                        ? activeInstrument === 'drums' || activeInstrument === 'sampler'
+                        ? activeInstrument === 'drums' ||
+                          activeInstrument === 'techno_kick' ||
+                          activeInstrument === 'sampler'
                           ? '●'
                           : stepLabel.slice(0, 3)
                         : step + 1}

@@ -14,6 +14,8 @@ import {
   PRESET_GROOVES,
   SCALES,
   SLOT_CODES,
+  TECHNO_PADS,
+  TECHNO_SEQUENCER_LANES,
   transposeNote,
 } from './data/musicTheory';
 import {
@@ -30,7 +32,10 @@ import {
   LooperNoteEvent,
   MelodySlot,
   PresetGroove,
+  SampleEffectPreset,
   SavedSong,
+  TechnoPadId,
+  TrackFxSettings,
 } from './types/music';
 import {
   deleteStoredSample,
@@ -47,6 +52,7 @@ import { PerformanceKeyboardDeck } from './components/PerformanceKeyboardDeck';
 import { MidiEditorView } from './components/MidiEditorView';
 import { KeyboardGuideModal } from './components/KeyboardGuideModal';
 import { InstrumentLibraryModal } from './components/InstrumentLibraryModal';
+import { DEFAULT_TRACK_FX, InstrumentFxModal } from './components/InstrumentFxModal';
 import { MixerModal } from './components/MixerModal';
 import { SongsExportModal } from './components/SongsExportModal';
 import { SampleStudioModal } from './components/SampleStudioModal';
@@ -62,6 +68,7 @@ interface SavedSession {
   filter: number;
   quickSlots: InstrumentId[];
   trackVolumes?: Partial<Record<InstrumentId, number>>;
+  trackFx?: Partial<Record<InstrumentId, TrackFxSettings>>;
   songName?: string;
   events: LooperNoteEvent[];
 }
@@ -95,6 +102,10 @@ function loadSavedSession(): SavedSession | null {
         parsed.trackVolumes && typeof parsed.trackVolumes === 'object'
           ? parsed.trackVolumes
           : {},
+      trackFx:
+        parsed.trackFx && typeof parsed.trackFx === 'object'
+          ? parsed.trackFx
+          : {},
       songName: typeof parsed.songName === 'string' ? parsed.songName : 'Ma boucle',
       events: Array.isArray(parsed.events) ? parsed.events : [],
     };
@@ -117,6 +128,15 @@ const DRUM_COMBOS: Array<{ pads: DrumPadId[]; label: string }> = [
   { pads: ['perc', 'clap'], label: 'Accent percu' },
 ];
 
+const TECHNO_COMBOS: Array<{ pads: TechnoPadId[]; label: string }> = [
+  { pads: ['kick909', 'hatoff'], label: 'Boum + Hat' },
+  { pads: ['kick909', 'clap909'], label: 'Boum + Clap' },
+  { pads: ['hardkick', 'rumble'], label: 'Hard + Rumble' },
+  { pads: ['kick909', 'subbass'], label: 'Double Boum' },
+  { pads: ['kick909', 'acidzap'], label: 'Acid Drop' },
+  { pads: ['hardkick', 'ride909'], label: 'Club Ride' },
+];
+
 const SAMPLER_RATES = [1, 1.25, 1.5, 0.8, 0.62];
 
 export default function App() {
@@ -134,6 +154,7 @@ export default function App() {
   const [samplerPlaybackRate, setSamplerPlaybackRate] = useState<number>(1);
 
   const [activeDrumLane, setActiveDrumLane] = useState<DrumPadId>('kick');
+  const [activeTechnoLane, setActiveTechnoLane] = useState<TechnoPadId>('kick909');
   const [activeSampleLane, setActiveSampleLane] = useState<CustomSampleId>('sample_0');
   const [keyboardLayout, setKeyboardLayout] = useState<KeyboardLayout>(
     saved?.keyboardLayout ?? 'qwerty'
@@ -152,6 +173,9 @@ export default function App() {
   const [mutedTracks, setMutedTracks] = useState<Partial<Record<InstrumentId, boolean>>>({});
   const [trackVolumes, setTrackVolumes] = useState<Partial<Record<InstrumentId, number>>>(
     saved?.trackVolumes ?? {}
+  );
+  const [trackFx, setTrackFx] = useState<Partial<Record<InstrumentId, TrackFxSettings>>>(
+    saved?.trackFx ?? {}
   );
 
   // Multi-song management & WAV export
@@ -179,6 +203,7 @@ export default function App() {
   const [pressedCodes, setPressedCodes] = useState<Set<string>>(() => new Set());
   const [guideOpen, setGuideOpen] = useState<boolean>(false);
   const [mixerOpen, setMixerOpen] = useState<boolean>(false);
+  const [instrumentFxOpen, setInstrumentFxOpen] = useState<boolean>(false);
   const [songsModalOpen, setSongsModalOpen] = useState<boolean>(false);
   const [sampleStudioOpen, setSampleStudioOpen] = useState<boolean>(false);
   const [presetMenuOpen, setPresetMenuOpen] = useState<boolean>(false);
@@ -190,6 +215,7 @@ export default function App() {
   const anyOverlayOpen =
     librarySlotTarget !== null ||
     mixerOpen ||
+    instrumentFxOpen ||
     songsModalOpen ||
     sampleStudioOpen ||
     guideOpen ||
@@ -228,8 +254,15 @@ export default function App() {
   const activeSlotIndexRef = useRef(activeSlotIndex);
   const sequencerCursorRef = useRef(sequencerCursorStep);
   const activeDrumLaneRef = useRef(activeDrumLane);
+  const activeTechnoLaneRef = useRef(activeTechnoLane);
   const activeSampleLaneRef = useRef(activeSampleLane);
+  const trackVolumesRef = useRef(trackVolumes);
   const scaleIdRef = useRef(scaleId);
+  const bpmRef = useRef(fx.bpm);
+  const liveHoldTrackerRef = useRef<Map<string, { startedAt: number; eventId: string | null }>>(
+    new Map()
+  );
+  const pendingReleaseCodesRef = useRef<Set<string>>(new Set());
 
   eventsRef.current = events;
   mutedRef.current = mutedTracks;
@@ -248,8 +281,11 @@ export default function App() {
   activeSlotIndexRef.current = activeSlotIndex;
   sequencerCursorRef.current = sequencerCursorStep;
   activeDrumLaneRef.current = activeDrumLane;
+  activeTechnoLaneRef.current = activeTechnoLane;
   activeSampleLaneRef.current = activeSampleLane;
+  trackVolumesRef.current = trackVolumes;
   scaleIdRef.current = scaleId;
+  bpmRef.current = fx.bpm;
 
   const flashDisplay = useCallback((primary: string, secondary: string) => {
     const now = Date.now();
@@ -265,6 +301,7 @@ export default function App() {
   const closeAllOverlays = useCallback(() => {
     setLibrarySlotTarget(null);
     setMixerOpen(false);
+    setInstrumentFxOpen(false);
     setSongsModalOpen(false);
     setSampleStudioOpen(false);
     setGuideOpen(false);
@@ -278,9 +315,12 @@ export default function App() {
     audioEngine.preloadInstruments(Array.from(initialSet));
     const unsub = audioEngine.subscribeStatus(setSampleStatus);
 
-    // Sync persisted track volumes
+    // Sync persisted track volumes & per-instrument FX
     (Object.entries(trackVolumes) as Array<[InstrumentId, number]>).forEach(([id, vol]) => {
       if (typeof vol === 'number') audioEngine.setTrackVolume(id, vol);
+    });
+    (Object.entries(trackFx) as Array<[InstrumentId, TrackFxSettings]>).forEach(([id, tfx]) => {
+      if (tfx && typeof tfx === 'object') audioEngine.setTrackFx(id, tfx);
     });
 
     // Hydrate user's custom recorded/imported sound effects from IndexedDB
@@ -317,7 +357,7 @@ export default function App() {
     return () => window.removeEventListener('resize', checkOrientation);
   }, []);
 
-  // Persist user preferences, quick slots, volumes & active loop in localStorage
+  // Persist user preferences, quick slots, volumes, per-track FX & active loop in localStorage
   useEffect(() => {
     try {
       const payload: SavedSession = {
@@ -328,6 +368,7 @@ export default function App() {
         filter: fx.filter,
         quickSlots,
         trackVolumes,
+        trackFx,
         songName: currentSongName,
         events,
       };
@@ -335,7 +376,18 @@ export default function App() {
     } catch {
       // Ignore quota errors
     }
-  }, [scaleId, keyboardLayout, fx.bpm, fx.reverb, fx.filter, quickSlots, trackVolumes, currentSongName, events]);
+  }, [
+    scaleId,
+    keyboardLayout,
+    fx.bpm,
+    fx.reverb,
+    fx.filter,
+    quickSlots,
+    trackVolumes,
+    trackFx,
+    currentSongName,
+    events,
+  ]);
 
   useEffect(() => {
     audioEngine.setBpm(fx.bpm);
@@ -393,9 +445,19 @@ export default function App() {
     [setCodePressed]
   );
 
-  const recordEventIfArmed = useCallback((ev: Omit<LooperNoteEvent, 'id'>) => {
-    if (!isRecordingRef.current || !isPlayingRef.current) return;
+  const msToMusicalDuration = useCallback((heldMs: number): string => {
+    const stepMs = 60000 / Math.max(60, bpmRef.current) / 4; // durée d'un 16e de temps
+    if (heldMs <= stepMs * 1.4) return '16n';
+    if (heldMs <= stepMs * 2.8) return '8n';
+    if (heldMs <= stepMs * 5.2) return '4n';
+    if (heldMs <= stepMs * 9.5) return '2n';
+    return '1n';
+  }, []);
+
+  const recordEventIfArmed = useCallback((ev: Omit<LooperNoteEvent, 'id'>): string | null => {
+    if (!isRecordingRef.current || !isPlayingRef.current) return null;
     const step = currentStepRef.current;
+    const newId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
     setEvents((prev) => {
       const exists = prev.some(
@@ -422,19 +484,47 @@ export default function App() {
         {
           ...ev,
           step,
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          id: newId,
         },
       ];
     });
+
+    return newId;
   }, []);
+
+  const updateRecordedHoldDuration = useCallback(
+    (code: string) => {
+      const tracked = liveHoldTrackerRef.current.get(code);
+      if (!tracked) return;
+      liveHoldTrackerRef.current.delete(code);
+      if (!tracked.eventId) return;
+
+      const heldMs = performance.now() - tracked.startedAt;
+      const finalDuration = msToMusicalDuration(heldMs);
+      if (finalDuration === '16n') return;
+
+      const targetId = tracked.eventId;
+      setEvents((prev) =>
+        prev.map((ev) => (ev.id === targetId ? { ...ev, duration: finalDuration } : ev))
+      );
+    },
+    [msToMusicalDuration]
+  );
 
   const playLooperEvent = useCallback((ev: LooperNoteEvent, time?: number) => {
     if (ev.type === 'drum') {
       audioEngine.triggerDrum(ev.notes[0] as DrumPadId, time);
+    } else if (ev.type === 'techno') {
+      audioEngine.triggerTechno(ev.notes[0] as TechnoPadId, time);
     } else if (ev.type === 'sample') {
       const slotId = ev.notes[0] as CustomSampleId;
       const rate = ev.notes[1] ? Number(ev.notes[1]) || 1 : 1;
-      audioEngine.triggerCustomSample(slotId, time, rate);
+      const meta = customSamplesRef.current[slotId];
+      audioEngine.triggerCustomSample(slotId, time, rate, {
+        gain: meta?.gain,
+        pitch: meta?.pitch,
+        effect: meta?.effect,
+      });
     } else if (ev.type === 'chord') {
       audioEngine.triggerChord(
         ev.instrument,
@@ -460,7 +550,7 @@ export default function App() {
   const triggerArpStep = useCallback(
     (chord: ChordSlot) => {
       const inst = activeInstrumentRef.current;
-      if (inst === 'drums' || inst === 'sampler') return;
+      if (inst === 'drums' || inst === 'techno_kick' || inst === 'sampler') return;
       const mode = arpModeRef.current;
       if (mode === 'off') return;
 
@@ -698,7 +788,10 @@ export default function App() {
   // ---- Performance handlers ----
   const handlePressChord = useCallback(
     (chord: ChordSlot) => {
-      void audioEngine.ensureStarted().then(() => {
+      pendingReleaseCodesRef.current.delete(chord.code);
+
+      const executePress = () => {
+        if (pendingReleaseCodesRef.current.has(chord.code)) return;
         const inst = activeInstrumentRef.current;
         const cfg = getInstrumentById(inst);
 
@@ -723,51 +816,56 @@ export default function App() {
 
         const baseNotes = inst === 'ukulele' ? chord.ukuleleNotes : chord.notes;
         const playedNotes = audioEngine.attackLiveChord(chord.code, inst, baseNotes, 0.82);
+        setCodePressed(chord.code, true);
 
-        if (cfg.sustained) {
-          setCodePressed(chord.code, true);
-        } else {
-          flashCode(chord.code, 180);
-        }
-
-        recordEventIfArmed({
+        const eventId = recordEventIfArmed({
           step: currentStepRef.current,
           instrument: inst,
           type: 'chord',
           notes: playedNotes,
           label: chord.symbol,
           fullLabel: `${chord.symbol} — ${chord.frenchName}`,
-          duration: cfg.sustained ? '1n' : '2n',
+          duration: '16n',
           velocity: 0.78,
         });
-      });
+        liveHoldTrackerRef.current.set(chord.code, {
+          startedAt: performance.now(),
+          eventId,
+        });
+      };
+
+      if (audioEngine.isReady()) {
+        executePress();
+      } else {
+        void audioEngine.ensureStarted().then(executePress);
+      }
     },
-    [flashCode, recordEventIfArmed, setCodePressed, triggerArpStep]
+    [recordEventIfArmed, setCodePressed, triggerArpStep]
   );
 
   const handleReleaseChord = useCallback(
     (chord: ChordSlot) => {
+      pendingReleaseCodesRef.current.add(chord.code);
       heldChordsRef.current = heldChordsRef.current.filter((c) => c.code !== chord.code);
       audioEngine.releaseLiveKey(chord.code);
       setCodePressed(chord.code, false);
+      updateRecordedHoldDuration(chord.code);
     },
-    [setCodePressed]
+    [setCodePressed, updateRecordedHoldDuration]
   );
 
   const handlePressMelody = useCallback(
     (slot: MelodySlot) => {
-      void audioEngine.ensureStarted().then(() => {
+      pendingReleaseCodesRef.current.delete(slot.code);
+
+      const executePress = () => {
+        if (pendingReleaseCodesRef.current.has(slot.code)) return;
         const inst = activeInstrumentRef.current;
         const cfg = getInstrumentById(inst);
         const userPitched = transposeNote(slot.note, octaveRef.current);
 
         const actualPlayed = audioEngine.attackLiveNote(slot.code, inst, userPitched, 0.88);
-
-        if (cfg.sustained) {
-          setCodePressed(slot.code, true);
-        } else {
-          flashCode(slot.code, 160);
-        }
+        setCodePressed(slot.code, true);
 
         const now = Date.now();
         lastLiveDisplayRef.current = now;
@@ -778,27 +876,39 @@ export default function App() {
           timestamp: now,
         });
 
-        recordEventIfArmed({
+        const eventId = recordEventIfArmed({
           step: currentStepRef.current,
           instrument: inst,
           type: 'note',
           notes: [actualPlayed],
           label: slot.frenchLabel,
           fullLabel: `${slot.frenchLabel} (${actualPlayed})`,
-          duration: cfg.sustained ? '2n' : '4n',
+          duration: '16n',
           velocity: 0.82,
         });
-      });
+        liveHoldTrackerRef.current.set(slot.code, {
+          startedAt: performance.now(),
+          eventId,
+        });
+      };
+
+      if (audioEngine.isReady()) {
+        executePress();
+      } else {
+        void audioEngine.ensureStarted().then(executePress);
+      }
     },
-    [flashCode, recordEventIfArmed, setCodePressed]
+    [recordEventIfArmed, setCodePressed]
   );
 
   const handleReleaseMelody = useCallback(
     (slot: MelodySlot) => {
+      pendingReleaseCodesRef.current.add(slot.code);
       audioEngine.releaseLiveKey(slot.code);
       setCodePressed(slot.code, false);
+      updateRecordedHoldDuration(slot.code);
     },
-    [setCodePressed]
+    [setCodePressed, updateRecordedHoldDuration]
   );
 
   const handleTriggerDrum = useCallback(
@@ -864,17 +974,132 @@ export default function App() {
     [flashCode, recordEventIfArmed]
   );
 
+  const handleTriggerTechno = useCallback(
+    (padId: TechnoPadId, code: string) => {
+      void audioEngine.ensureStarted().then(() => {
+        audioEngine.triggerTechno(padId);
+        flashCode(code, 140);
+
+        const pad = TECHNO_PADS.find((p) => p.id === padId);
+        const now = Date.now();
+        lastLiveDisplayRef.current = now;
+        setActiveDisplay({
+          primary: pad?.shortName ?? padId,
+          secondary: pad?.name ?? 'Techno Boum-Boum',
+          instrumentName: 'Techno Boum-Boum',
+          timestamp: now,
+        });
+
+        recordEventIfArmed({
+          step: currentStepRef.current,
+          instrument: 'techno_kick',
+          type: 'techno',
+          notes: [padId],
+          label: pad?.shortName ?? padId,
+          fullLabel: pad?.name ?? padId,
+          duration: '16n',
+        });
+      });
+    },
+    [flashCode, recordEventIfArmed]
+  );
+
+  const handleTriggerTechnoCombo = useCallback(
+    (comboIndex: number, code: string) => {
+      const combo = TECHNO_COMBOS[comboIndex];
+      if (!combo) return;
+      void audioEngine.ensureStarted().then(() => {
+        combo.pads.forEach((padId, idx) => {
+          const offset = idx === 0 ? undefined : Tone.now() + 0.03;
+          audioEngine.triggerTechno(padId, offset);
+          const pad = TECHNO_PADS.find((p) => p.id === padId);
+          recordEventIfArmed({
+            step: currentStepRef.current,
+            instrument: 'techno_kick',
+            type: 'techno',
+            notes: [padId],
+            label: pad?.shortName ?? padId,
+            fullLabel: pad?.name ?? padId,
+            duration: '16n',
+          });
+        });
+        flashCode(code, 150);
+        const now = Date.now();
+        lastLiveDisplayRef.current = now;
+        setActiveDisplay({
+          primary: combo.label,
+          secondary: 'Techno · Combo Club',
+          instrumentName: 'Techno Boum-Boum',
+          timestamp: now,
+        });
+      });
+    },
+    [flashCode, recordEventIfArmed]
+  );
+
+  const handleFillTechno4x4 = useCallback(() => {
+    void audioEngine.ensureStarted();
+    const beatSteps = [0, 4, 8, 12];
+    const kickPad = TECHNO_PADS.find((p) => p.id === 'kick909');
+
+    setEvents((prev) => {
+      setUndoStack((stack) => [...stack.slice(-24), prev]);
+      const allPresent = beatSteps.every((step) =>
+        prev.some(
+          (ev) => ev.instrument === 'techno_kick' && ev.step === step && ev.notes[0] === 'kick909'
+        )
+      );
+      if (allPresent) {
+        return prev.filter(
+          (ev) =>
+            !(
+              ev.instrument === 'techno_kick' &&
+              beatSteps.includes(ev.step) &&
+              ev.notes[0] === 'kick909'
+            )
+        );
+      }
+
+      const toAdd: LooperNoteEvent[] = [];
+      for (const step of beatSteps) {
+        const exists = prev.some(
+          (ev) => ev.instrument === 'techno_kick' && ev.step === step && ev.notes[0] === 'kick909'
+        );
+        if (!exists) {
+          toAdd.push({
+            id: `${Date.now()}-t4x4-${step}`,
+            step,
+            instrument: 'techno_kick',
+            type: 'techno',
+            notes: ['kick909'],
+            label: kickPad?.shortName ?? 'Boum 909',
+            fullLabel: kickPad?.name ?? 'Boum 909 Club',
+            duration: '16n',
+          });
+        }
+      }
+      audioEngine.triggerTechno('kick909');
+      return [...prev, ...toAdd];
+    });
+
+    flashDisplay('4× Boum', 'Temps 1 · 5 · 9 · 13 (Techno 4/4)');
+  }, [flashDisplay]);
+
   const handleTriggerCustomSample = useCallback(
     (slotId: CustomSampleId, code: string) => {
       void audioEngine.ensureStarted().then(() => {
         const rate = samplerRateRef.current;
-        const ok = audioEngine.triggerCustomSample(slotId, undefined, rate);
+        const meta = customSamplesRef.current[slotId];
+        const ok = audioEngine.triggerCustomSample(slotId, undefined, rate, {
+          gain: meta?.gain,
+          pitch: meta?.pitch,
+          effect: meta?.effect,
+        });
         if (!ok) {
           setSampleStudioOpen(true);
           return;
         }
         flashCode(code, 160);
-        const meta = customSamplesRef.current[slotId];
         const label = meta?.name ?? 'Bruitage';
         const now = Date.now();
         lastLiveDisplayRef.current = now;
@@ -905,6 +1130,7 @@ export default function App() {
       await audioEngine.ensureStarted();
       const durationSec = await audioEngine.loadCustomSampleFromBlob(slotId, blob);
       const slotCfg = CUSTOM_SAMPLE_SLOTS.find((s) => s.id === slotId)!;
+      const existing = customSamplesRef.current[slotId];
       const record = {
         id: slotId,
         index: slotCfg.index,
@@ -912,12 +1138,19 @@ export default function App() {
         durationSec,
         updatedAt: Date.now(),
         source,
+        gain: existing?.gain ?? 100,
+        pitch: existing?.pitch ?? 1,
+        effect: existing?.effect ?? ('normal' as SampleEffectPreset),
         blob,
       };
       customBlobsRef.current[slotId] = blob;
       await saveStoredSample(record);
       setCustomSamples((prev) => ({ ...prev, [slotId]: recordToMeta(record) }));
-      audioEngine.triggerCustomSample(slotId);
+      audioEngine.triggerCustomSample(slotId, undefined, 1, {
+        gain: record.gain,
+        pitch: record.pitch,
+        effect: record.effect,
+      });
     },
     []
   );
@@ -934,6 +1167,40 @@ export default function App() {
       return { ...prev, [slotId]: updated };
     });
   }, []);
+
+  const handleUpdateSampleSettings = useCallback(
+    (
+      slotId: CustomSampleId,
+      patch: { gain?: number; pitch?: number; effect?: SampleEffectPreset },
+      preview = false
+    ) => {
+      setCustomSamples((prev) => {
+        const existing = prev[slotId];
+        if (!existing) return prev;
+        const updated: CustomSampleMeta = {
+          ...existing,
+          gain: patch.gain ?? existing.gain ?? 100,
+          pitch: patch.pitch ?? existing.pitch ?? 1,
+          effect: patch.effect ?? existing.effect ?? 'normal',
+        };
+        const blob = customBlobsRef.current[slotId];
+        if (blob) {
+          void saveStoredSample({ ...updated, blob });
+        }
+        if (preview) {
+          void audioEngine.ensureStarted().then(() => {
+            audioEngine.triggerCustomSample(slotId, undefined, 1, {
+              gain: updated.gain,
+              pitch: updated.pitch,
+              effect: updated.effect,
+            });
+          });
+        }
+        return { ...prev, [slotId]: updated };
+      });
+    },
+    []
+  );
 
   const handleDeleteSample = useCallback((slotId: CustomSampleId) => {
     audioEngine.removeCustomSample(slotId);
@@ -995,6 +1262,40 @@ export default function App() {
           ];
         }
 
+        if (inst === 'techno_kick') {
+          const exists = prev.some(
+            (ev) =>
+              ev.step === step &&
+              ev.instrument === 'techno_kick' &&
+              ev.notes[0] === activeTechnoLane
+          );
+          if (exists) {
+            return prev.filter(
+              (ev) =>
+                !(
+                  ev.step === step &&
+                  ev.instrument === 'techno_kick' &&
+                  ev.notes[0] === activeTechnoLane
+                )
+            );
+          }
+          const pad = TECHNO_PADS.find((p) => p.id === activeTechnoLane);
+          audioEngine.triggerTechno(activeTechnoLane);
+          return [
+            ...prev,
+            {
+              id: `${Date.now()}-${step}-${activeTechnoLane}`,
+              step,
+              instrument: 'techno_kick',
+              type: 'techno',
+              notes: [activeTechnoLane],
+              label: pad?.shortName ?? activeTechnoLane,
+              fullLabel: pad?.name ?? activeTechnoLane,
+              duration: '16n',
+            },
+          ];
+        }
+
         if (inst === 'sampler') {
           const exists = prev.some(
             (ev) => ev.step === step && ev.instrument === 'sampler' && ev.notes[0] === activeSampleLane
@@ -1010,7 +1311,11 @@ export default function App() {
             setSampleStudioOpen(true);
             return prev;
           }
-          audioEngine.triggerCustomSample(activeSampleLane, undefined, samplerRateRef.current);
+          audioEngine.triggerCustomSample(activeSampleLane, undefined, samplerRateRef.current, {
+            gain: meta.gain,
+            pitch: meta.pitch,
+            effect: meta.effect,
+          });
           return [
             ...prev,
             {
@@ -1055,7 +1360,7 @@ export default function App() {
         ];
       });
     },
-    [activeDrumLane, activeSampleLane]
+    [activeDrumLane, activeSampleLane, activeTechnoLane]
   );
 
   // ---- MIDI Editor CRUD handlers ----
@@ -1126,6 +1431,11 @@ export default function App() {
     setTrackVolumes((prev) => ({ ...prev, [id]: volume }));
   }, []);
 
+  const handleChangeTrackFx = useCallback((id: InstrumentId, next: TrackFxSettings) => {
+    audioEngine.setTrackFx(id, next);
+    setTrackFx((prev) => ({ ...prev, [id]: next }));
+  }, []);
+
   const handleResetVolumes = useCallback(() => {
     INSTRUMENTS.forEach((inst) => audioEngine.setTrackVolume(inst.id, 80));
     setTrackVolumes({});
@@ -1172,6 +1482,7 @@ export default function App() {
         filter: fx.filter,
         quickSlots,
         trackVolumes,
+        trackFx,
         events,
       };
       setSavedSongs((prev) => {
@@ -1183,7 +1494,19 @@ export default function App() {
       setCurrentSongId(id);
       setCurrentSongName(name);
     },
-    [currentSongId, currentSongName, events, fx.bpm, fx.filter, fx.reverb, quickSlots, savedSongs.length, scaleId, trackVolumes]
+    [
+      currentSongId,
+      currentSongName,
+      events,
+      fx.bpm,
+      fx.filter,
+      fx.reverb,
+      quickSlots,
+      savedSongs.length,
+      scaleId,
+      trackFx,
+      trackVolumes,
+    ]
   );
 
   const handleLoadSong = useCallback((song: SavedSong) => {
@@ -1200,8 +1523,10 @@ export default function App() {
       filter: song.filter,
     }));
     setTrackVolumes(song.trackVolumes ?? {});
+    setTrackFx(song.trackFx ?? {});
     INSTRUMENTS.forEach((inst) => {
       audioEngine.setTrackVolume(inst.id, song.trackVolumes?.[inst.id] ?? 80);
+      audioEngine.setTrackFx(inst.id, song.trackFx?.[inst.id] ?? DEFAULT_TRACK_FX);
     });
     setMutedTracks({});
     setEvents(song.events);
@@ -1245,6 +1570,21 @@ export default function App() {
       void audioEngine.ensureStarted().then(() => {
         const needed = Array.from(new Set(preset.events.map((e) => e.instrument)));
         audioEngine.preloadInstruments(needed);
+
+        // Si le rythme utilise Techno Boum-Boum, le rendre directement accessible sur la touche 6
+        if (needed.includes('techno_kick')) {
+          const existingIdx = quickSlotsRef.current.indexOf('techno_kick');
+          if (existingIdx !== -1) {
+            setActiveSlotIndex(existingIdx);
+          } else {
+            setQuickSlots((prev) => {
+              const next = [...prev];
+              next[5] = 'techno_kick';
+              return next;
+            });
+            setActiveSlotIndex(5);
+          }
+        }
 
         setUndoStack((stack) => [...stack.slice(-24), eventsRef.current]);
         setScaleId(preset.scaleId);
@@ -1453,6 +1793,12 @@ export default function App() {
         setGuideOpen(true);
         return;
       }
+      if (code === 'Slash') {
+        e.preventDefault();
+        closeAllOverlays();
+        setInstrumentFxOpen(true);
+        return;
+      }
       if (code === 'Backquote') {
         e.preventDefault();
         setKeyboardLayout((prev) => {
@@ -1538,7 +1884,7 @@ export default function App() {
         return;
       }
 
-      // M : Changer la piste Batterie / Bruitage dans le séquenceur 16 pas
+      // M : Changer la piste Batterie / Techno / Bruitage dans le séquenceur 16 pas
       if (code === 'KeyM') {
         e.preventDefault();
         if (activeInstrumentRef.current === 'drums') {
@@ -1547,6 +1893,12 @@ export default function App() {
           setActiveDrumLane(nextLane);
           const pad = DRUM_PADS.find((p) => p.id === nextLane);
           flashDisplay(pad?.shortName ?? nextLane, 'Piste batterie 16 temps');
+        } else if (activeInstrumentRef.current === 'techno_kick') {
+          const idx = TECHNO_SEQUENCER_LANES.indexOf(activeTechnoLaneRef.current);
+          const nextLane = TECHNO_SEQUENCER_LANES[(idx + 1) % TECHNO_SEQUENCER_LANES.length];
+          setActiveTechnoLane(nextLane);
+          const pad = TECHNO_PADS.find((p) => p.id === nextLane);
+          flashDisplay(pad?.shortName ?? nextLane, 'Piste Techno 16 temps');
         } else if (activeInstrumentRef.current === 'sampler') {
           const idx = CUSTOM_SAMPLE_SLOTS.findIndex((s) => s.id === activeSampleLaneRef.current);
           const nextSlot = CUSTOM_SAMPLE_SLOTS[(idx + 1) % CUSTOM_SAMPLE_SLOTS.length];
@@ -1576,9 +1928,18 @@ export default function App() {
         return;
       }
 
-      // ↑ / ↓ : Vitesse (BPM) +2 / -2
+      // Shift + ↑ / ↓ : Volume direct de l'instrument actif ±5% | ↑ / ↓ : Vitesse (BPM) +2 / -2
       if (code === 'ArrowUp' || code === 'ArrowDown') {
         e.preventDefault();
+        if (e.shiftKey) {
+          const inst = activeInstrumentRef.current;
+          const cfg = getInstrumentById(inst);
+          const currentVol = trackVolumesRef.current[inst] ?? 80;
+          const nextVol = Math.max(0, Math.min(100, currentVol + (code === 'ArrowUp' ? 5 : -5)));
+          handleChangeVolume(inst, nextVol);
+          flashDisplay(`Vol ${nextVol}%`, `Volume · ${cfg.shortName}`);
+          return;
+        }
         const delta = code === 'ArrowUp' ? 2 : -2;
         setFx((prev) => {
           const bpm = Math.max(60, Math.min(165, prev.bpm + delta));
@@ -1664,6 +2025,8 @@ export default function App() {
         e.preventDefault();
         if (activeInstrumentRef.current === 'drums') {
           handleTriggerDrumCombo(chordIdx, code);
+        } else if (activeInstrumentRef.current === 'techno_kick') {
+          handleTriggerTechnoCombo(chordIdx, code);
         } else if (activeInstrumentRef.current === 'sampler') {
           if (chordIdx === 5) {
             setSampleStudioOpen(true);
@@ -1684,6 +2047,9 @@ export default function App() {
         if (activeInstrumentRef.current === 'drums') {
           const pad = DRUM_PADS[melodyIdx];
           if (pad) handleTriggerDrum(pad.id, code);
+        } else if (activeInstrumentRef.current === 'techno_kick') {
+          const pad = TECHNO_PADS[melodyIdx];
+          if (pad) handleTriggerTechno(pad.id, code);
         } else if (activeInstrumentRef.current === 'sampler') {
           const slot = CUSTOM_SAMPLE_SLOTS[melodyIdx];
           if (slot) handleTriggerCustomSample(slot.id, code);
@@ -1723,6 +2089,7 @@ export default function App() {
   }, [
     closeAllOverlays,
     flashDisplay,
+    handleChangeVolume,
     handleClearAll,
     handleClearTrack,
     handleFilterRiseChange,
@@ -1737,6 +2104,8 @@ export default function App() {
     handleTriggerCustomSample,
     handleTriggerDrum,
     handleTriggerDrumCombo,
+    handleTriggerTechno,
+    handleTriggerTechnoCombo,
     handleUndo,
     stopTransport,
   ]);
@@ -1803,7 +2172,7 @@ export default function App() {
         customSampleCount={Object.keys(customSamples).length}
       />
 
-      {/* ÉTAGE 2 — 6 Instruments rapides (1 à 6) + Bibliothèque de 29 vrais sons */}
+      {/* ÉTAGE 2 — 6 Instruments rapides (1 à 6), Volume direct, Effets rapides & Bibliothèque 30 sons */}
       <InstrumentTrackDeck
         quickSlots={quickSlots}
         activeSlotIndex={activeSlotIndex}
@@ -1823,6 +2192,11 @@ export default function App() {
           setMutedTracks((prev) => ({ ...prev, [id]: !prev[id] }))
         }
         onClearTrack={handleClearTrack}
+        activeVolume={trackVolumes[activeInstrument] ?? 80}
+        onChangeActiveVolume={(vol) => handleChangeVolume(activeInstrument, vol)}
+        activeTrackFx={trackFx[activeInstrument] ?? DEFAULT_TRACK_FX}
+        onChangeActiveTrackFx={(next) => handleChangeTrackFx(activeInstrument, next)}
+        onOpenInstrumentFx={() => setInstrumentFxOpen(true)}
         styloGlide={fx.styloGlide}
         onToggleStyloGlide={() =>
           setFx((prev) => ({ ...prev, styloGlide: !prev.styloGlide }))
@@ -1858,6 +2232,9 @@ export default function App() {
             keyboardLayout={keyboardLayout}
             activeDrumLane={activeDrumLane}
             onSelectDrumLane={setActiveDrumLane}
+            activeTechnoLane={activeTechnoLane}
+            onSelectTechnoLane={setActiveTechnoLane}
+            onFillTechno4x4={handleFillTechno4x4}
             activeSampleLane={activeSampleLane}
             onSelectSampleLane={setActiveSampleLane}
             customSamples={customSamples}
@@ -1880,7 +2257,7 @@ export default function App() {
             onFilterRiseChange={handleFilterRiseChange}
           />
 
-          {/* ÉTAGE 4 — Accords (+ Arpégiateur) & Mélodie / Batterie / Bruitages */}
+          {/* ÉTAGE 4 — Accords (+ Arpégiateur) & Mélodie / Batterie / Techno / Bruitages */}
           <PerformanceKeyboardDeck
             scale={scale}
             activeInstrument={activeInstrument}
@@ -1903,6 +2280,8 @@ export default function App() {
             onReleaseMelody={handleReleaseMelody}
             onTriggerDrum={handleTriggerDrum}
             onTriggerDrumCombo={handleTriggerDrumCombo}
+            onTriggerTechno={handleTriggerTechno}
+            onTriggerTechnoCombo={handleTriggerTechnoCombo}
           />
         </>
       )}
@@ -1916,6 +2295,33 @@ export default function App() {
         activeInstrument={activeInstrument}
         sampleStatus={sampleStatus}
         onPickInstrument={handlePickInstrument}
+      />
+
+      <InstrumentFxModal
+        open={instrumentFxOpen}
+        onClose={() => setInstrumentFxOpen(false)}
+        quickSlots={quickSlots}
+        activeSlotIndex={activeSlotIndex}
+        onSelectSlot={(idx) => {
+          void audioEngine.ensureStarted();
+          heldChordsRef.current = [];
+          audioEngine.releaseAllLive();
+          setActiveSlotIndex(idx);
+        }}
+        activeInstrument={activeInstrument}
+        keyboardLayout={keyboardLayout}
+        volume={trackVolumes[activeInstrument] ?? 80}
+        onChangeVolume={handleChangeVolume}
+        fx={trackFx[activeInstrument] ?? DEFAULT_TRACK_FX}
+        onChangeFx={handleChangeTrackFx}
+        styloGlide={fx.styloGlide}
+        onToggleStyloGlide={() =>
+          setFx((prev) => ({ ...prev, styloGlide: !prev.styloGlide }))
+        }
+        styloVibrato={fx.styloVibrato}
+        onToggleStyloVibrato={() =>
+          setFx((prev) => ({ ...prev, styloVibrato: !prev.styloVibrato }))
+        }
       />
 
       <MixerModal
@@ -1957,10 +2363,16 @@ export default function App() {
         customSamples={customSamples}
         onSaveSampleBlob={handleSaveSampleBlob}
         onRenameSample={handleRenameSample}
+        onUpdateSampleSettings={handleUpdateSampleSettings}
         onDeleteSample={handleDeleteSample}
         onPreviewSample={(slotId) => {
           void audioEngine.ensureStarted().then(() => {
-            audioEngine.triggerCustomSample(slotId, undefined, samplerPlaybackRate);
+            const meta = customSamplesRef.current[slotId];
+            audioEngine.triggerCustomSample(slotId, undefined, 1, {
+              gain: meta?.gain,
+              pitch: meta?.pitch,
+              effect: meta?.effect,
+            });
           });
         }}
         onActivateSamplerInstrument={handleActivateSamplerInstrument}

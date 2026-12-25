@@ -8,6 +8,8 @@ import {
   MelodySlot,
   PresetGroove,
   ScaleDefinition,
+  TechnoPadConfig,
+  TechnoPadId,
 } from '../types/music';
 
 export const INSTRUMENT_CATEGORIES: Array<{ id: InstrumentCategory; label: string }> = [
@@ -39,7 +41,7 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     kind: 'melodic',
     accentColor: '#0284C7', // Bleu azur
     strumDelay: 0.008,
-    release: 1.2,
+    release: 0.26,
     volumeDb: -2,
   },
   {
@@ -52,7 +54,7 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     accentColor: '#4F46E5', // Indigo électrique
     soundfont: 'electric_piano_1',
     strumDelay: 0.01,
-    release: 1.1,
+    release: 0.24,
     volumeDb: -2,
   },
   {
@@ -65,7 +67,7 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     accentColor: '#D97706', // Ambre doré
     soundfont: 'drawbar_organ',
     sustained: true,
-    release: 0.35,
+    release: 0.07,
     volumeDb: -4,
   },
   {
@@ -78,7 +80,7 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     accentColor: '#CA8A04', // Or antique
     soundfont: 'harpsichord',
     strumDelay: 0.01,
-    release: 0.65,
+    release: 0.18,
     volumeDb: -4,
   },
 
@@ -93,7 +95,7 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     accentColor: '#EA580C', // Orange abricot
     soundfont: 'acoustic_guitar_steel',
     strumDelay: 0.022,
-    release: 1.1,
+    release: 0.26,
     volumeDb: -1,
   },
   {
@@ -106,7 +108,7 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     accentColor: '#C2410C', // Terracotta chaud
     soundfont: 'acoustic_guitar_nylon',
     strumDelay: 0.024,
-    release: 1.0,
+    release: 0.24,
     volumeDb: -1,
   },
   {
@@ -119,7 +121,7 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     accentColor: '#DC2626', // Rouge corail
     soundfont: 'electric_guitar_clean',
     strumDelay: 0.02,
-    release: 0.9,
+    release: 0.22,
     volumeDb: -2,
   },
   {
@@ -131,7 +133,7 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     kind: 'melodic',
     accentColor: '#EAB308', // Jaune soleil mangue
     strumDelay: 0.028,
-    release: 0.85,
+    release: 0.22,
     volumeDb: 1,
   },
   {
@@ -144,7 +146,7 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     accentColor: '#E11D48', // Rose framboise
     soundfont: 'violin',
     sustained: true,
-    release: 0.75,
+    release: 0.18,
     volumeDb: -2,
   },
   {
@@ -158,7 +160,7 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     soundfont: 'cello',
     sustained: true,
     octaveOffset: -1,
-    release: 0.85,
+    release: 0.22,
     volumeDb: -1,
   },
   {
@@ -171,7 +173,7 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     accentColor: '#9333EA', // Lavande lumineuse
     soundfont: 'orchestral_harp',
     strumDelay: 0.045,
-    release: 1.8,
+    release: 0.38,
     volumeDb: -1,
   },
   {
@@ -184,7 +186,7 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     accentColor: '#DB2777', // Rose pétale
     soundfont: 'string_ensemble_1',
     sustained: true,
-    release: 1.1,
+    release: 0.3,
     volumeDb: -3,
   },
 
@@ -200,7 +202,7 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     soundfont: 'trombone',
     sustained: true,
     octaveOffset: -1,
-    release: 0.45,
+    release: 0.12,
     volumeDb: -2,
   },
   {
@@ -213,7 +215,7 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     accentColor: '#A16207', // Laiton doré
     soundfont: 'trumpet',
     sustained: true,
-    release: 0.4,
+    release: 0.1,
     volumeDb: -3,
   },
   {
@@ -226,7 +228,7 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     accentColor: '#F59E0B', // Miel solaire
     soundfont: 'alto_sax',
     sustained: true,
-    release: 0.45,
+    release: 0.12,
     volumeDb: -2,
   },
   {
@@ -239,7 +241,7 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     accentColor: '#0D9488', // Turquoise lagon
     soundfont: 'flute',
     sustained: true,
-    release: 0.55,
+    release: 0.14,
     volumeDb: -2,
   },
   {
@@ -252,7 +254,7 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     accentColor: '#E53E3E', // Rouge cerise
     soundfont: 'accordion',
     sustained: true,
-    release: 0.45,
+    release: 0.1,
     volumeDb: -3,
   },
 
@@ -267,7 +269,7 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     accentColor: '#059669', // Menthe émeraude
     soundfont: 'kalimba',
     strumDelay: 0.032,
-    release: 1.4,
+    release: 0.32,
     volumeDb: 1,
   },
   {
@@ -280,7 +282,7 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     accentColor: '#65A30D', // Vert pomme
     soundfont: 'marimba',
     strumDelay: 0.02,
-    release: 1.0,
+    release: 0.22,
     volumeDb: 0,
   },
   {
@@ -293,7 +295,7 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     accentColor: '#0891B2', // Cyan lagon
     soundfont: 'vibraphone',
     strumDelay: 0.025,
-    release: 1.5,
+    release: 0.35,
     volumeDb: -1,
   },
   {
@@ -306,7 +308,7 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     accentColor: '#7C3AED', // Violet céleste
     soundfont: 'choir_aahs',
     sustained: true,
-    release: 1.2,
+    release: 0.32,
     volumeDb: -2,
   },
 
@@ -332,7 +334,7 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     accentColor: '#C026D3', // Fuchsia pop
     soundfont: 'lead_2_sawtooth',
     sustained: true,
-    release: 0.45,
+    release: 0.08,
     volumeDb: -4,
   },
   {
@@ -345,7 +347,7 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     accentColor: '#06B6D4', // Turquoise néon
     soundfont: 'lead_1_square',
     sustained: true,
-    release: 0.4,
+    release: 0.06,
     volumeDb: -4,
   },
   {
@@ -358,7 +360,7 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     accentColor: '#6366F1', // Pervenche
     soundfont: 'pad_2_warm',
     sustained: true,
-    release: 1.4,
+    release: 0.35,
     volumeDb: -3,
   },
   {
@@ -371,7 +373,7 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     accentColor: '#84CC16', // Citron vert vif
     soundfont: 'synth_brass_1',
     sustained: true,
-    release: 0.55,
+    release: 0.14,
     volumeDb: -3,
   },
   {
@@ -384,7 +386,7 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     accentColor: '#2563EB', // Bleu cobalt
     soundfont: 'synth_bass_1',
     octaveOffset: -1,
-    release: 0.35,
+    release: 0.09,
     volumeDb: -2,
   },
   {
@@ -396,6 +398,16 @@ export const INSTRUMENTS: InstrumentConfig[] = [
     kind: 'drums',
     accentColor: '#16A34A', // Vert prairie
     volumeDb: -1,
+  },
+  {
+    id: 'techno_kick',
+    name: 'Techno Boum-Boum',
+    shortName: 'Techno',
+    category: 'synthe',
+    description: 'Gros boum-boum club 909, Hard Kick, Rumble et Acid',
+    kind: 'techno',
+    accentColor: '#1E293B', // Carbone Club Techno
+    volumeDb: 0,
   },
   {
     id: 'sampler',
@@ -452,6 +464,17 @@ export const DRUM_PADS: DrumPadConfig[] = [
   { id: 'perc', index: 7, code: 'KeyK', qwertyLabel: 'K', azertyLabel: 'K', name: 'Percussion', shortName: 'Percu' },
 ];
 
+export const TECHNO_PADS: TechnoPadConfig[] = [
+  { id: 'kick909', index: 0, code: 'KeyA', qwertyLabel: 'A', azertyLabel: 'Q', name: 'Boum 909 Club', shortName: 'Boum 909' },
+  { id: 'hardkick', index: 1, code: 'KeyS', qwertyLabel: 'S', azertyLabel: 'S', name: 'Boum Hard Rave', shortName: 'Boum Hard' },
+  { id: 'subbass', index: 2, code: 'KeyD', qwertyLabel: 'D', azertyLabel: 'D', name: 'Sub Bass profonde', shortName: 'Sub Bass' },
+  { id: 'rumble', index: 3, code: 'KeyF', qwertyLabel: 'F', azertyLabel: 'F', name: 'Rumble Berlin', shortName: 'Rumble' },
+  { id: 'clap909', index: 4, code: 'KeyG', qwertyLabel: 'G', azertyLabel: 'G', name: 'Clap 909 Club', shortName: 'Clap 909' },
+  { id: 'hatoff', index: 5, code: 'KeyH', qwertyLabel: 'H', azertyLabel: 'H', name: 'Hat Techno (Tss)', shortName: 'Hat Off' },
+  { id: 'ride909', index: 6, code: 'KeyJ', qwertyLabel: 'J', azertyLabel: 'J', name: 'Ride 909 Club', shortName: 'Ride 909' },
+  { id: 'acidzap', index: 7, code: 'KeyK', qwertyLabel: 'K', azertyLabel: 'K', name: 'Laser Acid 303', shortName: 'Acid Zap' },
+];
+
 export const CUSTOM_SAMPLE_SLOTS = [
   { id: 'sample_0' as const, index: 0, code: 'KeyA', qwertyLabel: 'A', azertyLabel: 'Q', defaultName: 'Bruitage 1' },
   { id: 'sample_1' as const, index: 1, code: 'KeyS', qwertyLabel: 'S', azertyLabel: 'S', defaultName: 'Bruitage 2' },
@@ -479,6 +502,7 @@ export const MIDI_DURATION_OPTIONS = [
 ];
 
 export const DRUM_SEQUENCER_LANES: DrumPadId[] = ['kick', 'snare', 'hihat', 'clap'];
+export const TECHNO_SEQUENCER_LANES: TechnoPadId[] = ['kick909', 'hardkick', 'hatoff', 'acidzap'];
 
 const NOTE_NAMES_SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const FRENCH_NOTES: Record<string, string> = {
@@ -759,6 +783,35 @@ export const PRESET_GROOVES: PresetGroove[] = [
       { step: 0, instrument: 'stylophone', type: 'note', notes: ['E4'], label: 'Mi', fullLabel: 'Mi — Stylophone', duration: '8n' },
       { step: 3, instrument: 'stylophone', type: 'note', notes: ['G4'], label: 'Sol', fullLabel: 'Sol — Stylophone', duration: '8n' },
       { step: 6, instrument: 'stylophone', type: 'note', notes: ['B4'], label: 'Si', fullLabel: 'Si — Stylophone', duration: '8n' },
+    ],
+  },
+  {
+    id: 'techno-boum-boum',
+    name: 'Techno Boum-Boum (Club 4/4)',
+    style: 'Techno · 132 BPM',
+    bpm: 132,
+    scaleId: 'e-minor',
+    events: [
+      { step: 0, instrument: 'techno_kick', type: 'techno', notes: ['kick909'], label: 'Boum 909', fullLabel: 'Boum 909 Club', duration: '16n' },
+      { step: 4, instrument: 'techno_kick', type: 'techno', notes: ['kick909'], label: 'Boum 909', fullLabel: 'Boum 909 Club', duration: '16n' },
+      { step: 8, instrument: 'techno_kick', type: 'techno', notes: ['kick909'], label: 'Boum 909', fullLabel: 'Boum 909 Club', duration: '16n' },
+      { step: 12, instrument: 'techno_kick', type: 'techno', notes: ['kick909'], label: 'Boum 909', fullLabel: 'Boum 909 Club', duration: '16n' },
+      { step: 2, instrument: 'techno_kick', type: 'techno', notes: ['rumble'], label: 'Rumble', fullLabel: 'Rumble Berlin', duration: '16n' },
+      { step: 6, instrument: 'techno_kick', type: 'techno', notes: ['rumble'], label: 'Rumble', fullLabel: 'Rumble Berlin', duration: '16n' },
+      { step: 10, instrument: 'techno_kick', type: 'techno', notes: ['rumble'], label: 'Rumble', fullLabel: 'Rumble Berlin', duration: '16n' },
+      { step: 14, instrument: 'techno_kick', type: 'techno', notes: ['rumble'], label: 'Rumble', fullLabel: 'Rumble Berlin', duration: '16n' },
+      { step: 2, instrument: 'techno_kick', type: 'techno', notes: ['hatoff'], label: 'Hat Off', fullLabel: 'Hat Techno (Tss)', duration: '16n' },
+      { step: 6, instrument: 'techno_kick', type: 'techno', notes: ['hatoff'], label: 'Hat Off', fullLabel: 'Hat Techno (Tss)', duration: '16n' },
+      { step: 10, instrument: 'techno_kick', type: 'techno', notes: ['hatoff'], label: 'Hat Off', fullLabel: 'Hat Techno (Tss)', duration: '16n' },
+      { step: 14, instrument: 'techno_kick', type: 'techno', notes: ['hatoff'], label: 'Hat Off', fullLabel: 'Hat Techno (Tss)', duration: '16n' },
+      { step: 4, instrument: 'techno_kick', type: 'techno', notes: ['clap909'], label: 'Clap 909', fullLabel: 'Clap 909 Club', duration: '16n' },
+      { step: 12, instrument: 'techno_kick', type: 'techno', notes: ['clap909'], label: 'Clap 909', fullLabel: 'Clap 909 Club', duration: '16n' },
+      { step: 15, instrument: 'techno_kick', type: 'techno', notes: ['acidzap'], label: 'Acid Zap', fullLabel: 'Laser Acid 303', duration: '16n' },
+      { step: 0, instrument: 'synth_bass', type: 'note', notes: ['E2'], label: 'Mi', fullLabel: 'Mi — Basse Synthé', duration: '16n' },
+      { step: 3, instrument: 'synth_bass', type: 'note', notes: ['E2'], label: 'Mi', fullLabel: 'Mi — Basse Synthé', duration: '16n' },
+      { step: 6, instrument: 'synth_bass', type: 'note', notes: ['G2'], label: 'Sol', fullLabel: 'Sol — Basse Synthé', duration: '16n' },
+      { step: 10, instrument: 'synth_bass', type: 'note', notes: ['B2'], label: 'Si', fullLabel: 'Si — Basse Synthé', duration: '16n' },
+      { step: 14, instrument: 'synth_bass', type: 'note', notes: ['D2'], label: 'Ré', fullLabel: 'Ré — Basse Synthé', duration: '16n' },
     ],
   },
 ];
