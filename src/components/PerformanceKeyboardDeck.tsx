@@ -139,9 +139,12 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
             </span>
           </span>
 
-          {/* Mode Arpégiateur / Rythme automatique pour les accords */}
+          {/* Mode Arpégiateur / Rythme automatique pour les accords (touche V) */}
           {!isDrums && !isSampler && (
-            <div className="flex items-center gap-1 bg-[#E6ECF2] p-0.5 rounded-lg border border-[#BDCAD7]">
+            <div
+              className="flex items-center gap-1 bg-[#E6ECF2] p-0.5 rounded-lg border border-[#BDCAD7]"
+              title="Changer le mode Arpégiateur au clavier (touche V)"
+            >
               {ARP_MODES.map((m) => {
                 const active = arpMode === m.id;
                 return (
@@ -149,7 +152,7 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                     key={m.id}
                     type="button"
                     onClick={() => onChangeArpMode(m.id)}
-                    title={m.hint}
+                    title={`${m.hint} (touche V)`}
                     style={active ? { backgroundColor: color, color: contrastText } : undefined}
                     className={`px-2 py-0.5 rounded text-[10px] sm:text-[11px] transition-colors whitespace-nowrap cursor-pointer ${
                       active ? 'font-bold' : 'font-semibold text-[#475569] hover:text-[#17212E]'
@@ -159,6 +162,9 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                   </button>
                 );
               })}
+              <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155]">
+                V
+              </kbd>
             </div>
           )}
         </div>
@@ -394,9 +400,12 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                 disabled={octaveShift >= 1}
                 title="Plus aigu (touche X)"
                 aria-label="Monter d'une octave (plus aigu)"
-                className="w-full flex-1 rounded-lg bg-[#EFF3F7] hover:bg-[#DFE7EF] border border-[#C2CFD9] disabled:opacity-35 flex items-center justify-center text-[#17212E] transition-colors cursor-pointer disabled:cursor-default"
+                className="w-full flex-1 rounded-lg bg-[#EFF3F7] hover:bg-[#DFE7EF] border border-[#C2CFD9] disabled:opacity-35 flex flex-col items-center justify-center text-[#17212E] transition-colors cursor-pointer disabled:cursor-default"
               >
-                <ChevronUp className="w-4 h-4" />
+                <ChevronUp className="w-3.5 h-3.5" />
+                <span className="font-mono-tabular text-[8px] font-bold text-[#475569] leading-none">
+                  X
+                </span>
               </button>
               <div className="py-0.5 text-center">
                 <div className="text-[9px] text-[#475569] font-bold leading-none">Octave</div>
@@ -411,11 +420,14 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                 type="button"
                 onClick={() => onChangeOctave(-1)}
                 disabled={octaveShift <= -1}
-                title="Plus grave (touche Z)"
+                title={`Plus grave (touche ${keyboardLayout === 'qwerty' ? 'Z' : 'W'})`}
                 aria-label="Descendre d'une octave (plus grave)"
-                className="w-full flex-1 rounded-lg bg-[#EFF3F7] hover:bg-[#DFE7EF] border border-[#C2CFD9] disabled:opacity-35 flex items-center justify-center text-[#17212E] transition-colors cursor-pointer disabled:cursor-default"
+                className="w-full flex-1 rounded-lg bg-[#EFF3F7] hover:bg-[#DFE7EF] border border-[#C2CFD9] disabled:opacity-35 flex flex-col items-center justify-center text-[#17212E] transition-colors cursor-pointer disabled:cursor-default"
               >
-                <ChevronDown className="w-4 h-4" />
+                <span className="font-mono-tabular text-[8px] font-bold text-[#475569] leading-none">
+                  {keyboardLayout === 'qwerty' ? 'Z' : 'W'}
+                </span>
+                <ChevronDown className="w-3.5 h-3.5" />
               </button>
             </div>
           )}

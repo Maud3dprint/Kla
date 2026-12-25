@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Mic, Play, Square, Trash2, Upload, Volume2, X } from 'lucide-react';
 import { CUSTOM_SAMPLE_SLOTS } from '../data/musicTheory';
 import { CustomSampleId, CustomSampleMeta, KeyboardLayout } from '../types/music';
@@ -31,6 +31,7 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
   onPreviewSample,
   onActivateSamplerInstrument,
 }) => {
+  const [selectedIndex, setSelectedIndex] = useState(0);
   const [recordingSlot, setRecordingSlot] = useState<CustomSampleId | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [micLevel, setMicLevel] = useState(0);
@@ -45,7 +46,7 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
   const audioCtxRef = useRef<AudioContext | null>(null);
   const fileInputsRef = useRef<Record<string, HTMLInputElement | null>>({});
 
-  const cleanupRecording = () => {
+  const cleanupRecording = useCallback(() => {
     if (timerRef.current) {
       window.clearInterval(timerRef.current);
       timerRef.current = null;
@@ -63,7 +64,106 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
       audioCtxRef.current = null;
     }
     setMicLevel(0);
-  };
+  }, []);
+
+  const stopRecording = useCallback(() => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+    } else {
+      cleanupRecording();
+      setRecordingSlot(null);
+    }
+  }, [cleanupRecording]);
+
+  const startRecording = useCallback(
+    async (slotId: CustomSampleId, defaultName: string) => {
+      setErrorMsg(null);
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setErrorMsg('Le microphone n’est pas disponible sur ce navigateur.');
+        return;
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        streamRef.current = stream;
+
+        // Live microphone meter
+        const meterCtx = new AudioContext();
+        audioCtxRef.current = meterCtx;
+        const src = meterCtx.createMediaStreamSource(stream);
+        const analyser = meterCtx.createAnalyser();
+        analyser.fftSize = 256;
+        src.connect(analyser);
+        const data = new Uint8Array(analyser.frequencyBinCount);
+
+        const updateMeter = () => {
+          analyser.getByteTimeDomainData(data);
+          let peak = 0;
+          for (let i = 0; i < data.length; i++) {
+            const v = Math.abs(data[i] - 128) / 128;
+            if (v > peak) peak = v;
+          }
+          setMicLevel(Math.min(100, Math.round(peak * 180)));
+          rafRef.current = requestAnimationFrame(updateMeter);
+        };
+        rafRef.current = requestAnimationFrame(updateMeter);
+
+        const preferredMime =
+          typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+            ? 'audio/webm;codecs=opus'
+            : typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported('audio/mp4')
+              ? 'audio/mp4'
+              : undefined;
+
+        const recorder = preferredMime
+          ? new MediaRecorder(stream, { mimeType: preferredMime })
+          : new MediaRecorder(stream);
+
+        chunksRef.current = [];
+        recorder.ondataavailable = (ev) => {
+          if (ev.data.size > 0) chunksRef.current.push(ev.data);
+        };
+
+        recorder.onstop = async () => {
+          const mime = recorder.mimeType || 'audio/webm';
+          const blob = new Blob(chunksRef.current, { type: mime });
+          cleanupRecording();
+          setRecordingSlot(null);
+
+          if (blob.size < 200) return;
+          setBusySlot(slotId);
+          try {
+            const existingName = customSamples[slotId]?.name || defaultName;
+            await onSaveSampleBlob(slotId, blob, existingName, 'mic');
+          } catch {
+            setErrorMsg('Impossible de décoder cet enregistrement audio. Essayez de nouveau.');
+          } finally {
+            setBusySlot(null);
+          }
+        };
+
+        mediaRecorderRef.current = recorder;
+        recorder.start();
+        setRecordingSlot(slotId);
+        setElapsedMs(0);
+
+        const startedAt = Date.now();
+        timerRef.current = window.setInterval(() => {
+          const ms = Date.now() - startedAt;
+          setElapsedMs(ms);
+          if (ms >= 10000) {
+            stopRecording();
+          }
+        }, 100);
+      } catch {
+        cleanupRecording();
+        setErrorMsg(
+          'Accès au microphone refusé. Autorisez le micro dans votre navigateur ou importez un fichier audio.'
+        );
+      }
+    },
+    [cleanupRecording, customSamples, onSaveSampleBlob, stopRecording]
+  );
 
   useEffect(() => {
     if (!open && recordingSlot) {
@@ -75,104 +175,138 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  if (!open) return null;
+  // Pilotage 100% clavier du Studio Micro & Bruitages
+  useEffect(() => {
+    if (!open) return;
 
-  const startRecording = async (slotId: CustomSampleId, defaultName: string) => {
-    setErrorMsg(null);
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setErrorMsg('Le microphone n’est pas disponible sur ce navigateur.');
-      return;
-    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const code = e.code;
+      const target = e.target as HTMLElement | null;
+      const isTyping = target && target.tagName === 'INPUT';
 
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      streamRef.current = stream;
-
-      // Live microphone meter
-      const meterCtx = new AudioContext();
-      audioCtxRef.current = meterCtx;
-      const src = meterCtx.createMediaStreamSource(stream);
-      const analyser = meterCtx.createAnalyser();
-      analyser.fftSize = 256;
-      src.connect(analyser);
-      const data = new Uint8Array(analyser.frequencyBinCount);
-
-      const updateMeter = () => {
-        analyser.getByteTimeDomainData(data);
-        let peak = 0;
-        for (let i = 0; i < data.length; i++) {
-          const v = Math.abs(data[i] - 128) / 128;
-          if (v > peak) peak = v;
+      if (code === 'Escape') {
+        e.preventDefault();
+        if (isTyping) {
+          (target as HTMLInputElement).blur();
+          return;
         }
-        setMicLevel(Math.min(100, Math.round(peak * 180)));
-        rafRef.current = requestAnimationFrame(updateMeter);
-      };
-      rafRef.current = requestAnimationFrame(updateMeter);
-
-      const preferredMime =
-        typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-          ? 'audio/webm;codecs=opus'
-          : typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported('audio/mp4')
-            ? 'audio/mp4'
-            : undefined;
-
-      const recorder = preferredMime
-        ? new MediaRecorder(stream, { mimeType: preferredMime })
-        : new MediaRecorder(stream);
-
-      chunksRef.current = [];
-      recorder.ondataavailable = (ev) => {
-        if (ev.data.size > 0) chunksRef.current.push(ev.data);
-      };
-
-      recorder.onstop = async () => {
-        const mime = recorder.mimeType || 'audio/webm';
-        const blob = new Blob(chunksRef.current, { type: mime });
-        cleanupRecording();
-        setRecordingSlot(null);
-
-        if (blob.size < 200) return;
-        setBusySlot(slotId);
-        try {
-          const existingName = customSamples[slotId]?.name || defaultName;
-          await onSaveSampleBlob(slotId, blob, existingName, 'mic');
-        } catch {
-          setErrorMsg('Impossible de décoder cet enregistrement audio. Essayez de nouveau.');
-        } finally {
-          setBusySlot(null);
-        }
-      };
-
-      mediaRecorderRef.current = recorder;
-      recorder.start();
-      setRecordingSlot(slotId);
-      setElapsedMs(0);
-
-      const startedAt = Date.now();
-      timerRef.current = window.setInterval(() => {
-        const ms = Date.now() - startedAt;
-        setElapsedMs(ms);
-        // Auto-stop at 10 seconds so sound clips stay snappy for looping
-        if (ms >= 10000) {
+        if (recordingSlot) {
           stopRecording();
+        } else {
+          onClose();
         }
-      }, 100);
-    } catch {
-      cleanupRecording();
-      setErrorMsg(
-        'Accès au microphone refusé. Autorisez le micro dans votre navigateur ou importez un fichier audio.'
-      );
-    }
-  };
+        return;
+      }
 
-  const stopRecording = () => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      mediaRecorderRef.current.stop();
-    } else {
-      cleanupRecording();
-      setRecordingSlot(null);
-    }
-  };
+      if (isTyping) {
+        if (code === 'Enter') {
+          e.preventDefault();
+          (target as HTMLInputElement).blur();
+        }
+        return;
+      }
+
+      if (code === 'Minus') {
+        e.preventDefault();
+        if (recordingSlot) stopRecording();
+        onClose();
+        return;
+      }
+
+      // Touches 1 à 8 ou flèches pour choisir l'emplacement 1 à 8
+      if (code.startsWith('Digit')) {
+        const num = Number(code.replace('Digit', ''));
+        if (num >= 1 && num <= CUSTOM_SAMPLE_SLOTS.length) {
+          e.preventDefault();
+          setSelectedIndex(num - 1);
+          return;
+        }
+      }
+      if (code === 'ArrowRight') {
+        e.preventDefault();
+        setSelectedIndex((prev) => (prev + 1) % CUSTOM_SAMPLE_SLOTS.length);
+        return;
+      }
+      if (code === 'ArrowLeft') {
+        e.preventDefault();
+        setSelectedIndex((prev) => (prev - 1 + CUSTOM_SAMPLE_SLOTS.length) % CUSTOM_SAMPLE_SLOTS.length);
+        return;
+      }
+      if (code === 'ArrowDown') {
+        e.preventDefault();
+        setSelectedIndex((prev) => Math.min(CUSTOM_SAMPLE_SLOTS.length - 1, prev + 2));
+        return;
+      }
+      if (code === 'ArrowUp') {
+        e.preventDefault();
+        setSelectedIndex((prev) => Math.max(0, prev - 2));
+        return;
+      }
+
+      const slot = CUSTOM_SAMPLE_SLOTS[selectedIndex];
+      if (!slot) return;
+
+      // Entrée ou R : Démarrer / Arrêter le micro
+      if (code === 'Enter' || code === 'KeyR') {
+        e.preventDefault();
+        if (recordingSlot) {
+          stopRecording();
+        } else if (!busySlot) {
+          void startRecording(slot.id, slot.defaultName);
+        }
+        return;
+      }
+
+      // Espace ou P : Écouter le bruitage sélectionné
+      if (code === 'Space' || code === 'KeyP') {
+        e.preventDefault();
+        if (customSamples[slot.id]) {
+          onPreviewSample(slot.id);
+        }
+        return;
+      }
+
+      // I : Importer un fichier audio
+      if (code === 'KeyI' && !recordingSlot && !busySlot) {
+        e.preventDefault();
+        fileInputsRef.current[slot.id]?.click();
+        return;
+      }
+
+      // Suppr / Retour : Supprimer le bruitage
+      if ((code === 'Delete' || code === 'Backspace') && customSamples[slot.id]) {
+        e.preventDefault();
+        onDeleteSample(slot.id);
+        return;
+      }
+
+      // J : Activer l'instrument Bruitages et revenir jouer
+      if (code === 'KeyJ') {
+        e.preventDefault();
+        if (recordingSlot) stopRecording();
+        onActivateSamplerInstrument();
+        onClose();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    busySlot,
+    customSamples,
+    onActivateSamplerInstrument,
+    onClose,
+    onDeleteSample,
+    onPreviewSample,
+    open,
+    recordingSlot,
+    selectedIndex,
+    startRecording,
+    stopRecording,
+  ]);
+
+  if (!open) return null;
 
   const handleImportFile = async (
     slotId: CustomSampleId,
@@ -211,7 +345,11 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
                 Studio Bruitages &amp; Extraits ({loadedCount}/8 sons prêts)
               </h2>
               <p className="text-[11px] text-[#475569] truncate">
-                Enregistrez votre voix, un bruitage au micro (max 10s) ou importez un petit extrait audio
+                Clavier : <strong className="text-[#17212E]">1–8 / ↑↓←→</strong> choisir ·{' '}
+                <strong className="text-[#17212E]">Entrée</strong> micro ·{' '}
+                <strong className="text-[#17212E]">Esp</strong> écouter ·{' '}
+                <strong className="text-[#17212E]">I</strong> fichier ·{' '}
+                <strong className="text-[#17212E]">J</strong> jouer
               </p>
             </div>
           </div>
@@ -223,16 +361,24 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
                 onActivateSamplerInstrument();
                 onClose();
               }}
-              className="h-8 px-3 rounded-lg bg-[#EC4899] hover:bg-[#DB2777] text-white text-xs font-bold whitespace-nowrap cursor-pointer"
+              title="Activer l'instrument Bruitages et revenir jouer (touche J)"
+              className="flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#EC4899] hover:bg-[#DB2777] text-white text-xs font-bold whitespace-nowrap cursor-pointer"
             >
-              Jouer mes bruitages
+              <span>Jouer mes bruitages</span>
+              <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-white/20 text-white">
+                J
+              </kbd>
             </button>
             <button
               type="button"
               onClick={onClose}
               aria-label="Fermer"
-              className="p-1.5 rounded-md text-[#475569] hover:text-[#17212E] hover:bg-[#D5DFE9] cursor-pointer"
+              title="Fermer (Échap)"
+              className="flex items-center gap-1 px-2 py-1 rounded-md text-[#475569] hover:text-[#17212E] hover:bg-[#D5DFE9] cursor-pointer"
             >
+              <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155]">
+                Échap
+              </kbd>
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -264,32 +410,34 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
               className="flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-bold cursor-pointer shrink-0"
             >
               <Square className="w-3 h-3 fill-current" />
-              <span>Arrêter</span>
+              <span>Arrêter (Entrée)</span>
             </button>
           </div>
         )}
 
         <div className="flex-1 overflow-y-auto p-3 sm:p-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-[#D8E0E8]/60">
-          {CUSTOM_SAMPLE_SLOTS.map((slot) => {
+          {CUSTOM_SAMPLE_SLOTS.map((slot, idx) => {
             const meta = customSamples[slot.id];
             const isRecThis = recordingSlot === slot.id;
             const isBusy = busySlot === slot.id;
+            const isSelected = idx === selectedIndex;
             const keyLegend = keyboardLayout === 'qwerty' ? slot.qwertyLabel : slot.azertyLabel;
 
             return (
               <div
                 key={slot.id}
-                className={`rounded-xl border p-2.5 flex flex-col gap-2 transition-colors ${
+                onClick={() => setSelectedIndex(idx)}
+                className={`rounded-xl border p-2.5 flex flex-col gap-2 transition-all ${
                   isRecThis
                     ? 'bg-[#FDF2F8] border-[#EC4899]'
                     : meta
                       ? 'bg-[#EFF3F7] border-[#EC4899]/65'
                       : 'bg-[#EFF3F7] border-[#BDCAD7]'
-                }`}
+                } ${isSelected ? 'ring-2 ring-[#17212E] ring-offset-1 ring-offset-[#D8E0E8]' : ''}`}
               >
                 <div className="flex items-center gap-2">
-                  <span className="font-mono-tabular text-[11px] font-bold w-6 h-6 rounded-md bg-[#EC4899] text-white flex items-center justify-center shrink-0">
-                    {keyLegend}
+                  <span className="font-mono-tabular text-[11px] font-bold px-1.5 h-6 rounded-md bg-[#EC4899] text-white flex items-center justify-center shrink-0">
+                    {idx + 1} · {keyLegend}
                   </span>
 
                   <input
@@ -316,7 +464,7 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
                       className="flex-1 h-8 px-2 rounded-lg bg-[#DC2626] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <Square className="w-3 h-3 fill-current" />
-                      <span>Stop</span>
+                      <span>Stop (Entrée)</span>
                     </button>
                   ) : (
                     <button
@@ -327,6 +475,9 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
                     >
                       <Mic className="w-3.5 h-3.5 text-[#EC4899]" />
                       <span>{isBusy ? 'Chargement…' : 'Micro'}</span>
+                      <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155]">
+                        ↵
+                      </kbd>
                     </button>
                   )}
 
@@ -348,10 +499,13 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
                     disabled={Boolean(recordingSlot) || isBusy}
                     onClick={() => fileInputsRef.current[slot.id]?.click()}
                     className="h-8 px-2.5 rounded-lg bg-[#E6ECF2] hover:bg-[#D5DFE9] border border-[#BDCAD7] disabled:opacity-45 text-xs font-semibold text-[#17212E] flex items-center justify-center gap-1 cursor-pointer transition-colors"
-                    title="Importer un fichier audio (MP3, WAV, M4A)"
+                    title="Importer un fichier audio (touche I)"
                   >
                     <Upload className="w-3.5 h-3.5 text-[#0284C7]" />
                     <span>Fichier</span>
+                    <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155]">
+                      I
+                    </kbd>
                   </button>
 
                   {meta && (
@@ -359,7 +513,7 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
                       <button
                         type="button"
                         onClick={() => onPreviewSample(slot.id)}
-                        title="Écouter ce son"
+                        title="Écouter ce son (touche Espace)"
                         className="h-8 w-8 rounded-lg bg-[#059669] hover:bg-[#047857] text-white flex items-center justify-center cursor-pointer shrink-0"
                       >
                         <Play className="w-3.5 h-3.5 fill-current" />
@@ -367,7 +521,7 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
                       <button
                         type="button"
                         onClick={() => onDeleteSample(slot.id)}
-                        title="Supprimer ce son"
+                        title="Supprimer ce son (touche Suppr)"
                         className="h-8 w-8 rounded-lg bg-[#E6ECF2] hover:bg-[#FEE2E2] border border-[#BDCAD7] hover:border-[#EF4444]/60 text-[#475569] hover:text-[#B91C1C] flex items-center justify-center cursor-pointer shrink-0"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -379,7 +533,7 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
                 {!meta && (
                   <div className="flex items-center gap-1 text-[10px] text-[#556578]">
                     <Volume2 className="w-3 h-3 shrink-0" />
-                    <span>Emplacement libre · Touche {keyLegend}</span>
+                    <span>Emplacement libre · Touche {keyLegend} en direct</span>
                   </div>
                 )}
               </div>

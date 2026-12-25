@@ -1,0 +1,72 @@
+name: Générer l'APK Android KlaSynth
+
+on:
+  push:
+    branches: ['main', 'master']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Installer Java 17 (Android Gradle)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Installer les dépendances
+        run: npm install --legacy-peer-deps
+
+      - name: Construire l'interface web KlaSynth
+        env:
+          VITE_BASE_PATH: ./
+        run: npm run build
+
+      - name: Ajouter Capacitor Android
+        run: |
+          npm install --no-save --legacy-peer-deps @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npx cap add android
+
+      - name: Configurer paysage, micro, plein écran et icône
+        run: node scripts/patch-android.mjs
+
+      - name: Synchroniser les fichiers web vers Android
+        run: npx cap sync android
+
+      - name: Compiler le fichier APK Android
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Préparer KlaSynth-Android.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk KlaSynth-Android.apk
+
+      - name: Sauvegarder l'APK dans les artefacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: KlaSynth-Android-APK
+          path: KlaSynth-Android.apk
+          retention-days: 90
+
+      - name: Publier KlaSynth-Android.apk dans Releases (téléchargement direct)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-latest
+          name: KlaSynth Android (.APK)
+          body: |
+            Téléchargez **KlaSynth-Android.apk** ci-dessous et ouvrez-le sur votre téléphone Android pour l'installer en plein écran paysage.
+          files: KlaSynth-Android.apk
+          make_latest: true

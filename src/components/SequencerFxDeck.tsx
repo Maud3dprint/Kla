@@ -13,17 +13,22 @@ import {
   DrumPadId,
   FxState,
   InstrumentId,
+  KeyboardLayout,
   LooperNoteEvent,
 } from '../types/music';
+import { getKeyLabel } from '../utils/keyboardMap';
 
 interface SequencerFxDeckProps {
   activeInstrument: InstrumentId;
+  keyboardLayout: KeyboardLayout;
   activeDrumLane: DrumPadId;
   onSelectDrumLane: (lane: DrumPadId) => void;
   activeSampleLane: CustomSampleId;
   onSelectSampleLane: (lane: CustomSampleId) => void;
   customSamples: Partial<Record<CustomSampleId, CustomSampleMeta>>;
   currentStep: number;
+  cursorStep: number;
+  onSelectCursorStep: (step: number) => void;
   isPlaying: boolean;
   isRecording: boolean;
   events: LooperNoteEvent[];
@@ -49,12 +54,15 @@ const BEAT_GROUPS = [
 
 export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
   activeInstrument,
+  keyboardLayout,
   activeDrumLane,
   onSelectDrumLane,
   activeSampleLane,
   onSelectSampleLane,
   customSamples,
   currentStep,
+  cursorStep,
+  onSelectCursorStep,
   isPlaying,
   isRecording,
   events,
@@ -73,6 +81,12 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
   const instInfo = getInstrumentById(activeInstrument);
   const color = instInfo.accentColor;
   const contrastText = getContrastText(color);
+
+  const kLane = getKeyLabel('KeyM', keyboardLayout);
+  const kRevDown = getKeyLabel('Comma', keyboardLayout);
+  const kRevUp = getKeyLabel('Period', keyboardLayout);
+  const kFilDown = getKeyLabel('Semicolon', keyboardLayout);
+  const kFilUp = getKeyLabel('Quote', keyboardLayout);
 
   return (
     <section
@@ -97,7 +111,10 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
             </span>
 
             {activeInstrument === 'drums' ? (
-              <div className="flex items-center gap-1 bg-[#D8E0E8] p-0.5 rounded-md border border-[#BDCAD7]">
+              <div
+                className="flex items-center gap-1 bg-[#D8E0E8] p-0.5 rounded-md border border-[#BDCAD7]"
+                title={`Changer de piste batterie (touche ${kLane})`}
+              >
                 {DRUM_SEQUENCER_LANES.map((laneId) => {
                   const pad = DRUM_PADS.find((p) => p.id === laneId)!;
                   const active = activeDrumLane === laneId;
@@ -115,28 +132,37 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
                     </button>
                   );
                 })}
+                <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#EFF3F7] text-[#334155]">
+                  {kLane}
+                </kbd>
               </div>
             ) : activeInstrument === 'sampler' ? (
-              <select
-                value={activeSampleLane}
-                onChange={(e) => onSelectSampleLane(e.target.value as CustomSampleId)}
-                aria-label="Choisir le bruitage à programmer"
-                className="h-6 px-2 rounded bg-[#EFF3F7] border border-[#BDCAD7] text-[11px] font-semibold text-[#17212E] cursor-pointer"
-              >
-                {CUSTOM_SAMPLE_SLOTS.map((slot) => {
-                  const meta = customSamples[slot.id];
-                  return (
-                    <option key={slot.id} value={slot.id}>
-                      {meta ? meta.name : `${slot.defaultName} (vide)`}
-                    </option>
-                  );
-                })}
-              </select>
+              <div className="flex items-center gap-1">
+                <select
+                  value={activeSampleLane}
+                  onChange={(e) => onSelectSampleLane(e.target.value as CustomSampleId)}
+                  aria-label="Choisir le bruitage à programmer"
+                  title={`Changer de bruitage (touche ${kLane})`}
+                  className="h-6 px-2 rounded bg-[#EFF3F7] border border-[#BDCAD7] text-[11px] font-semibold text-[#17212E] cursor-pointer"
+                >
+                  {CUSTOM_SAMPLE_SLOTS.map((slot) => {
+                    const meta = customSamples[slot.id];
+                    return (
+                      <option key={slot.id} value={slot.id}>
+                        {meta ? meta.name : `${slot.defaultName} (vide)`}
+                      </option>
+                    );
+                  })}
+                </select>
+                <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155]">
+                  {kLane}
+                </kbd>
+              </div>
             ) : (
-              <span className="text-[11px] font-medium text-[#475569] hidden sm:inline truncate">
+              <span className="text-[10px] font-medium text-[#475569] hidden md:inline truncate">
                 {isRecording
                   ? 'Enregistrement actif : jouez vos touches pour remplir la boucle'
-                  : 'Cliquez sur une case pour ajouter ou retirer un son'}
+                  : 'Clavier : ← → choisir une case · L ajouter/retirer'}
               </span>
             )}
           </div>
@@ -146,40 +172,50 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
               type="button"
               onClick={onUndo}
               disabled={!canUndo}
-              title="Annuler la dernière action"
-              className="flex items-center gap-1 h-6 px-2 rounded bg-[#EFF3F7] hover:bg-[#DFE7EF] disabled:opacity-40 border border-[#BDCAD7] text-[11px] font-medium text-[#17212E] transition-colors cursor-pointer disabled:cursor-default"
+              title="Annuler la dernière action (touche B ou Ctrl+Z)"
+              className="flex items-center gap-1 h-6 px-1.5 sm:px-2 rounded bg-[#EFF3F7] hover:bg-[#DFE7EF] disabled:opacity-40 border border-[#BDCAD7] text-[11px] font-medium text-[#17212E] transition-colors cursor-pointer disabled:cursor-default"
             >
               <RotateCcw className="w-3 h-3" />
               <span className="hidden sm:inline">Annuler</span>
+              <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155]">
+                B
+              </kbd>
             </button>
 
             <button
               type="button"
               onClick={onClearActiveTrack}
-              title={`Effacer uniquement la piste ${instInfo.name} (touche Retour)`}
-              className="flex items-center gap-1 h-6 px-2 rounded bg-[#EFF3F7] hover:bg-[#FEE2E2] hover:border-[#EF4444]/60 border border-[#BDCAD7] text-[11px] font-medium text-[#17212E] hover:text-[#B91C1C] transition-colors cursor-pointer"
+              title={`Effacer uniquement la piste ${instInfo.name} (touche Retour ⌫)`}
+              className="flex items-center gap-1 h-6 px-1.5 sm:px-2 rounded bg-[#EFF3F7] hover:bg-[#FEE2E2] hover:border-[#EF4444]/60 border border-[#BDCAD7] text-[11px] font-medium text-[#17212E] hover:text-[#B91C1C] transition-colors cursor-pointer"
             >
               <Trash2 className="w-3 h-3" />
-              <span className="hidden sm:inline">Effacer piste</span>
+              <span className="hidden sm:inline">Piste</span>
+              <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155]">
+                ⌫
+              </kbd>
             </button>
 
             <button
               type="button"
               onClick={onClearAll}
-              title="Effacer toute la boucle (tous les instruments)"
-              className="h-6 px-2 rounded bg-[#DFE7EF] hover:bg-[#FEE2E2] border border-[#BDCAD7] hover:border-[#EF4444]/60 text-[11px] font-medium text-[#475569] hover:text-[#B91C1C] transition-colors cursor-pointer"
+              title="Effacer toute la boucle (touche Suppr ou Shift+⌫)"
+              className="flex items-center gap-1 h-6 px-1.5 sm:px-2 rounded bg-[#DFE7EF] hover:bg-[#FEE2E2] border border-[#BDCAD7] hover:border-[#EF4444]/60 text-[11px] font-medium text-[#475569] hover:text-[#B91C1C] transition-colors cursor-pointer"
             >
-              Tout effacer
+              <span>Tout</span>
+              <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#EFF3F7] text-[#334155] hidden md:inline">
+                Suppr
+              </kbd>
             </button>
           </div>
         </div>
 
-        {/* 16 cases colorées selon l'instrument actif */}
+        {/* 16 cases colorées selon l'instrument actif + curseur clavier ← → + L */}
         <div className="grid grid-cols-4 gap-2">
           {BEAT_GROUPS.map((group, groupIdx) => (
             <div key={groupIdx} className="grid grid-cols-4 gap-1">
               {group.map((step) => {
                 const isCurrentPlayhead = isPlaying && currentStep === step;
+                const isCursor = cursorStep === step;
                 const activeTrackStepEvents = events.filter((ev) => {
                   if (ev.step !== step || ev.instrument !== activeInstrument) return false;
                   if (activeInstrument === 'drums') {
@@ -213,10 +249,15 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
                   <button
                     key={step}
                     type="button"
-                    onClick={() => onStepClick(step)}
+                    onClick={() => {
+                      onSelectCursorStep(step);
+                      onStepClick(step);
+                    }}
                     style={stepStyle}
                     aria-label={`Temps ${step + 1}${hasActiveHit ? ` — ${stepLabel}` : ''}`}
                     className={`relative h-10 sm:h-11 [@media(max-height:500px)]:h-7 rounded-md border flex flex-col items-center justify-center gap-0.5 px-0.5 transition-all duration-75 cursor-pointer select-none ${
+                      isCursor ? 'ring-2 ring-[#17212E] ring-offset-1 ring-offset-[#E6ECF2]' : ''
+                    } ${
                       isCurrentPlayhead
                         ? '-translate-y-0.5'
                         : hasActiveHit
@@ -245,18 +286,24 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
         </div>
       </div>
 
-      {/* Droite : Effets sonores simples */}
+      {/* Droite : Effets sonores simples (100% réglables au clavier) */}
       <div className="col-span-12 sm:col-span-5 lg:col-span-4 bg-[#E6ECF2] border border-[#BDCAD7] rounded-xl p-2 [@media(max-height:500px)]:p-1.5 flex flex-col justify-between gap-2 [@media(max-height:500px)]:gap-1 shadow-xs">
         <div className="grid grid-cols-3 gap-2">
-          {/* Vitesse / Tempo */}
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-[#334155]">Vitesse</span>
+          {/* Vitesse / Tempo (↑ ↓) */}
+          <div className="flex flex-col gap-1" title="Régler la vitesse au clavier : flèches ↓ et ↑">
+            <div className="flex items-center justify-between gap-0.5">
+              <span className="text-[11px] font-semibold text-[#334155] flex items-center gap-0.5">
+                <span>BPM</span>
+                <kbd className="font-mono-tabular text-[8px] font-bold px-0.5 rounded bg-[#D8E0E8] text-[#334155] hidden xl:inline">
+                  ↑↓
+                </kbd>
+              </span>
               <div className="flex items-center gap-0.5">
                 <button
                   type="button"
                   onClick={() => onChangeBpm(Math.max(60, fx.bpm - 2))}
                   aria-label="Ralentir"
+                  title="Ralentir (touche ↓)"
                   className="w-4 h-4 rounded bg-[#EFF3F7] hover:bg-[#DFE7EF] border border-[#BDCAD7] flex items-center justify-center text-[#17212E] cursor-pointer"
                 >
                   <Minus className="w-2.5 h-2.5" />
@@ -268,6 +315,7 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
                   type="button"
                   onClick={() => onChangeBpm(Math.min(165, fx.bpm + 2))}
                   aria-label="Accélérer"
+                  title="Accélérer (touche ↑)"
                   className="w-4 h-4 rounded bg-[#EFF3F7] hover:bg-[#DFE7EF] border border-[#BDCAD7] flex items-center justify-center text-[#17212E] cursor-pointer"
                 >
                   <Plus className="w-2.5 h-2.5" />
@@ -285,10 +333,18 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
             />
           </div>
 
-          {/* Réverbe / Écho naturel */}
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-[#334155]">Réverbe</span>
+          {/* Réverbe / Écho naturel (, .) */}
+          <div
+            className="flex flex-col gap-1"
+            title={`Régler la réverbe au clavier : touches ${kRevDown} et ${kRevUp}`}
+          >
+            <div className="flex items-center justify-between gap-0.5">
+              <span className="text-[11px] font-semibold text-[#334155] flex items-center gap-0.5">
+                <span>Rév.</span>
+                <kbd className="font-mono-tabular text-[8px] font-bold px-0.5 rounded bg-[#D8E0E8] text-[#334155] hidden xl:inline">
+                  {kRevDown}{kRevUp}
+                </kbd>
+              </span>
               <span className="font-mono-tabular text-[11px] font-bold text-[#17212E]">
                 {fx.reverb}%
               </span>
@@ -304,10 +360,18 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
             />
           </div>
 
-          {/* Filtre de son */}
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-[#334155]">Filtre</span>
+          {/* Filtre de son (; ') */}
+          <div
+            className="flex flex-col gap-1"
+            title={`Régler le filtre au clavier : touches ${kFilDown} et ${kFilUp}`}
+          >
+            <div className="flex items-center justify-between gap-0.5">
+              <span className="text-[11px] font-semibold text-[#334155] flex items-center gap-0.5">
+                <span>Filtre</span>
+                <kbd className="font-mono-tabular text-[8px] font-bold px-0.5 rounded bg-[#D8E0E8] text-[#334155] hidden xl:inline">
+                  {kFilDown}{kFilUp}
+                </kbd>
+              </span>
               <span className="font-mono-tabular text-[11px] font-bold text-[#17212E]">
                 {fx.filter}%
               </span>
@@ -324,7 +388,7 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
           </div>
         </div>
 
-        {/* 2 gros boutons d'effets à maintenir appuyés */}
+        {/* 2 gros boutons d'effets à maintenir appuyés (U & I) */}
         <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
@@ -348,6 +412,9 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
           >
             <Sparkles className="w-3.5 h-3.5 shrink-0" />
             <span className="whitespace-nowrap">Effet haché</span>
+            <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-black/10">
+              U
+            </kbd>
           </button>
 
           <button
@@ -367,6 +434,13 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
           >
             <Waves className="w-3.5 h-3.5 shrink-0" />
             <span className="whitespace-nowrap">Montée filtre</span>
+            <kbd
+              className={`font-mono-tabular text-[9px] font-bold px-1 rounded ${
+                fx.filterRiseActive ? 'bg-white/20 text-white' : 'bg-black/10'
+              }`}
+            >
+              I
+            </kbd>
           </button>
         </div>
       </div>

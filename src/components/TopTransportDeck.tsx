@@ -23,6 +23,7 @@ import {
   PresetGroove,
   ScaleDefinition,
 } from '../types/music';
+import { getKeyLabel } from '../utils/keyboardMap';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface TopTransportDeckProps {
@@ -40,6 +41,8 @@ interface TopTransportDeckProps {
   keyboardLayout: KeyboardLayout;
   onToggleKeyboardLayout: () => void;
   activeDisplay: ActiveDisplayInfo;
+  presetMenuOpen: boolean;
+  onSetPresetMenuOpen: (open: boolean) => void;
   onLoadPreset: (preset: PresetGroove) => void;
   onOpenSongsExport: () => void;
   onOpenMixer: () => void;
@@ -63,6 +66,8 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
   keyboardLayout,
   onToggleKeyboardLayout,
   activeDisplay,
+  presetMenuOpen,
+  onSetPresetMenuOpen,
   onLoadPreset,
   onOpenSongsExport,
   onOpenMixer,
@@ -70,21 +75,73 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
   onOpenGuide,
   customSampleCount,
 }) => {
-  const [presetMenuOpen, setPresetMenuOpen] = useState(false);
+  const [presetCursor, setPresetCursor] = useState(0);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const contrastText = getContrastText(activeColor);
 
+  const kTab = getKeyLabel('Tab', keyboardLayout);
+  const kBracketL = getKeyLabel('BracketLeft', keyboardLayout);
+  const kBracketR = getKeyLabel('BracketRight', keyboardLayout);
+  const kMinus = getKeyLabel('Minus', keyboardLayout);
+  const kBackquote = getKeyLabel('Backquote', keyboardLayout);
+
   useEffect(() => {
     if (!presetMenuOpen) return;
+    setPresetCursor(0);
+
     const handlePointerDown = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setPresetMenuOpen(false);
+        onSetPresetMenuOpen(false);
       }
     };
     window.addEventListener('mousedown', handlePointerDown);
     return () => window.removeEventListener('mousedown', handlePointerDown);
-  }, [presetMenuOpen]);
+  }, [presetMenuOpen, onSetPresetMenuOpen]);
+
+  // Navigation 100% clavier dans le menu Rythmes tout prêts
+  useEffect(() => {
+    if (!presetMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const code = e.code;
+
+      if (code === 'Escape' || code === 'Digit8') {
+        e.preventDefault();
+        onSetPresetMenuOpen(false);
+        return;
+      }
+      if (code === 'ArrowDown') {
+        e.preventDefault();
+        setPresetCursor((prev) => (prev + 1) % PRESET_GROOVES.length);
+        return;
+      }
+      if (code === 'ArrowUp') {
+        e.preventDefault();
+        setPresetCursor((prev) => (prev - 1 + PRESET_GROOVES.length) % PRESET_GROOVES.length);
+        return;
+      }
+      if (code === 'Enter' || code === 'Space') {
+        e.preventDefault();
+        const chosen = PRESET_GROOVES[presetCursor];
+        if (chosen) {
+          onLoadPreset(chosen);
+          onSetPresetMenuOpen(false);
+        }
+        return;
+      }
+      if (code.startsWith('Digit')) {
+        const num = Number(code.replace('Digit', ''));
+        if (num >= 1 && num <= PRESET_GROOVES.length) {
+          e.preventDefault();
+          onLoadPreset(PRESET_GROOVES[num - 1]);
+          onSetPresetMenuOpen(false);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [presetMenuOpen, presetCursor, onLoadPreset, onSetPresetMenuOpen]);
 
   useEffect(() => {
     let rafId = 0;
@@ -141,16 +198,19 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
     <header className="shrink-0 bg-[#E6ECF2] border border-[#BDCAD7] rounded-xl px-2 sm:px-3 py-1.5 [@media(max-height:500px)]:py-1 flex items-center justify-between gap-1 sm:gap-2 shadow-xs">
       {/* Zone Gauche : Mode Jouer/MIDI, Gamme, Rythmes, Morceaux/WAV */}
       <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 shrink-0">
-        <span className="text-sm sm:text-base font-bold tracking-tight text-[#17212E] whitespace-nowrap shrink-0 hidden lg:inline">
+        <span className="text-sm sm:text-base font-bold tracking-tight text-[#17212E] whitespace-nowrap shrink-0 hidden xl:inline">
           KlaSynth
         </span>
 
-        {/* Sélecteur simple : Clavier / Vue MIDI */}
-        <div className="flex items-center bg-[#D2DCE6] p-0.5 rounded-lg border border-[#BDCAD7] shrink-0">
+        {/* Sélecteur simple : Clavier / Vue MIDI (touche Tab) */}
+        <div
+          className="flex items-center bg-[#D2DCE6] p-0.5 rounded-lg border border-[#BDCAD7] shrink-0"
+          title={`Basculer Jouer ↔ MIDI (touche ${kTab})`}
+        >
           <button
             type="button"
             onClick={() => onChangeViewMode('play')}
-            title="Mode Clavier pour jouer en direct"
+            title={`Mode Clavier pour jouer en direct (touche ${kTab})`}
             className={`flex items-center gap-1 h-7 [@media(max-height:500px)]:h-6 px-1.5 sm:px-2 rounded-md text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer ${
               viewMode === 'play'
                 ? 'bg-[#17212E] text-white'
@@ -163,7 +223,7 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
           <button
             type="button"
             onClick={() => onChangeViewMode('midi')}
-            title="Voir et modifier les notes MIDI facilement"
+            title={`Voir et modifier les notes MIDI au clavier (touche ${kTab})`}
             className={`flex items-center gap-1 h-7 [@media(max-height:500px)]:h-6 px-1.5 sm:px-2 rounded-md text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer ${
               viewMode === 'midi'
                 ? 'bg-[#17212E] text-white'
@@ -172,6 +232,13 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
           >
             <Grid2x2 className="w-3.5 h-3.5" />
             <span>MIDI</span>
+            <kbd
+              className={`font-mono-tabular text-[9px] font-bold px-1 rounded hidden sm:inline ${
+                viewMode === 'midi' ? 'bg-white/20 text-white' : 'bg-[#EFF3F7] text-[#334155]'
+              }`}
+            >
+              {kTab}
+            </kbd>
           </button>
         </div>
 
@@ -180,8 +247,8 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
           value={scale.id}
           onChange={(e) => onChangeScale(e.target.value)}
           aria-label="Choisir la gamme"
-          title="Changer la gamme (réaccorde automatiquement toutes les touches)"
-          className="h-8 [@media(max-height:500px)]:h-7 bg-[#EFF3F7] hover:bg-[#E2EAF2] border border-[#BDCAD7] focus:border-[#17212E] focus:outline-none rounded-md px-1.5 text-[11px] sm:text-xs font-semibold text-[#17212E] cursor-pointer max-w-[96px] sm:max-w-[140px] truncate"
+          title={`Changer la gamme : touches ${kBracketL} et ${kBracketR}`}
+          className="h-8 [@media(max-height:500px)]:h-7 bg-[#EFF3F7] hover:bg-[#E2EAF2] border border-[#BDCAD7] focus:border-[#17212E] focus:outline-none rounded-md px-1.5 text-[11px] sm:text-xs font-semibold text-[#17212E] cursor-pointer max-w-[92px] sm:max-w-[132px] truncate"
         >
           {SCALES.map((s) => (
             <option key={s.id} value={s.id} className="bg-[#EFF3F7] text-[#17212E]">
@@ -190,93 +257,138 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
           ))}
         </select>
 
-        {/* Charger un rythme tout prêt */}
+        {/* Charger un rythme tout prêt (touche 8) */}
         <div className="relative" ref={menuRef}>
           <button
             type="button"
-            onClick={() => setPresetMenuOpen((o) => !o)}
-            title="Charger un rythme tout prêt"
-            className="flex items-center gap-1 h-8 [@media(max-height:500px)]:h-7 px-1.5 sm:px-2 rounded-md bg-[#EFF3F7] hover:bg-[#DFE7EF] border border-[#BDCAD7] text-xs font-semibold text-[#17212E] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={() => onSetPresetMenuOpen(!presetMenuOpen)}
+            title="Charger un rythme tout prêt (touche 8, puis ↑↓ et Entrée)"
+            className={`flex items-center gap-1 h-8 [@media(max-height:500px)]:h-7 px-1.5 sm:px-2 rounded-md border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              presetMenuOpen
+                ? 'bg-[#17212E] border-[#17212E] text-white'
+                : 'bg-[#EFF3F7] hover:bg-[#DFE7EF] border-[#BDCAD7] text-[#17212E]'
+            }`}
           >
             <Disc3
               className="w-3.5 h-3.5"
-              style={{ color: contrastText === '#17212E' ? '#B45309' : activeColor }}
+              style={{
+                color: presetMenuOpen
+                  ? '#FFFFFF'
+                  : contrastText === '#17212E'
+                    ? '#B45309'
+                    : activeColor,
+              }}
             />
             <span className="hidden xl:inline">Rythmes</span>
+            <kbd
+              className={`font-mono-tabular text-[9px] font-bold px-1 rounded ${
+                presetMenuOpen ? 'bg-white/20 text-white' : 'bg-[#D8E0E8] text-[#334155]'
+              }`}
+            >
+              8
+            </kbd>
           </button>
 
           {presetMenuOpen && (
-            <div className="absolute left-0 top-10 z-50 w-64 rounded-xl bg-[#E6ECF2] border border-[#BDCAD7] shadow-xl p-1.5">
-              <div className="px-2.5 py-1.5 text-[11px] font-semibold text-[#475569] border-b border-[#C2CFD9]">
-                Choisir un rythme prêt à jouer
+            <div className="absolute left-0 top-10 z-50 w-72 rounded-xl bg-[#E6ECF2] border border-[#BDCAD7] shadow-xl p-1.5">
+              <div className="px-2.5 py-1.5 text-[11px] font-semibold text-[#475569] border-b border-[#C2CFD9] flex items-center justify-between gap-2">
+                <span>Rythmes prêts à jouer</span>
+                <span className="font-mono-tabular text-[10px] text-[#334155]">↑↓ · Entrée · Échap</span>
               </div>
               <div className="mt-1 space-y-0.5">
-                {PRESET_GROOVES.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => {
-                      onLoadPreset(preset);
-                      setPresetMenuOpen(false);
-                    }}
-                    className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-[#DCE4ED] transition-colors flex items-center justify-between gap-2 cursor-pointer"
-                  >
-                    <span className="text-xs font-semibold text-[#17212E] truncate">
-                      {preset.name}
-                    </span>
-                    <span className="text-[11px] font-mono-tabular font-medium text-[#475569] shrink-0">
-                      {preset.bpm} BPM
-                    </span>
-                  </button>
-                ))}
+                {PRESET_GROOVES.map((preset, idx) => {
+                  const isFocused = idx === presetCursor;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onMouseEnter={() => setPresetCursor(idx)}
+                      onClick={() => {
+                        onLoadPreset(preset);
+                        onSetPresetMenuOpen(false);
+                      }}
+                      className={`w-full text-left px-2.5 py-2 rounded-lg transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                        isFocused
+                          ? 'bg-[#17212E] text-white'
+                          : 'hover:bg-[#DCE4ED] text-[#17212E]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <kbd
+                          className={`font-mono-tabular text-[10px] font-bold w-4 h-4 rounded flex items-center justify-center shrink-0 ${
+                            isFocused ? 'bg-white/20 text-white' : 'bg-[#D8E0E8] text-[#334155]'
+                          }`}
+                        >
+                          {idx + 1}
+                        </kbd>
+                        <span className="text-xs font-semibold truncate">{preset.name}</span>
+                      </span>
+                      <span
+                        className={`text-[11px] font-mono-tabular font-medium shrink-0 ${
+                          isFocused ? 'text-white/80' : 'text-[#475569]'
+                        }`}
+                      >
+                        {preset.bpm} BPM
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
         </div>
 
-        {/* Mes morceaux & Export WAV */}
+        {/* Mes morceaux & Export WAV (touche 9) */}
         <button
           type="button"
           onClick={onOpenSongsExport}
-          title="Sauvegarder plusieurs morceaux ou exporter en audio WAV"
+          title="Sauvegarder des morceaux ou exporter en audio WAV (touche 9)"
           className="flex items-center gap-1 h-8 [@media(max-height:500px)]:h-7 px-1.5 sm:px-2 rounded-md bg-[#EFF3F7] hover:bg-[#DFE7EF] border border-[#BDCAD7] text-xs font-semibold text-[#17212E] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <FolderOpen className="w-3.5 h-3.5 text-[#059669]" />
-          <span className="hidden lg:inline">Morceaux · WAV</span>
-          <span className="lg:hidden hidden md:inline">WAV</span>
+          <span className="hidden lg:inline">WAV</span>
+          <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155]">
+            9
+          </kbd>
         </button>
 
-        {/* Mixeur volumes */}
+        {/* Mixeur volumes (touche 0) */}
         <button
           type="button"
           onClick={onOpenMixer}
-          title="Régler le volume indépendant de chaque instrument"
+          title="Régler le volume de chaque instrument au clavier (touche 0)"
           className="flex items-center gap-1 h-8 [@media(max-height:500px)]:h-7 px-1.5 sm:px-2 rounded-md bg-[#EFF3F7] hover:bg-[#DFE7EF] border border-[#BDCAD7] text-xs font-semibold text-[#17212E] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Sliders className="w-3.5 h-3.5 text-[#0284C7]" />
           <span className="hidden xl:inline">Mixeur</span>
+          <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155]">
+            0
+          </kbd>
         </button>
 
-        {/* Studio Micro & Bruitages */}
+        {/* Studio Micro & Bruitages (touche -) */}
         <button
           type="button"
           onClick={onOpenSampleStudio}
-          title="Enregistrer un bruitage au micro ou importer un extrait audio"
+          title={`Enregistrer un bruitage au micro ou importer un extrait (touche ${kMinus})`}
           className="flex items-center gap-1 h-8 [@media(max-height:500px)]:h-7 px-1.5 sm:px-2 rounded-md bg-[#EFF3F7] hover:bg-[#FCE7F3] border border-[#EC4899]/60 text-xs font-semibold text-[#17212E] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Mic className="w-3.5 h-3.5 text-[#EC4899]" />
-          <span className="hidden lg:inline">Bruitages</span>
+          <span className="hidden xl:inline">Bruitages</span>
           {customSampleCount > 0 && (
             <span className="font-mono-tabular text-[10px] font-bold px-1 rounded bg-[#EC4899] text-white">
               {customSampleCount}
             </span>
           )}
+          <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#FCE7F3] text-[#9D174D]">
+            {kMinus}
+          </kbd>
         </button>
       </div>
 
       {/* Zone Centrale : Écran d'affichage en direct */}
       <div
-        className="flex-1 min-w-[68px] max-w-[260px] h-8 sm:h-9 [@media(max-height:500px)]:h-7 bg-[#D2DCE6] border rounded-lg px-1.5 sm:px-2 flex items-center justify-between gap-1.5 overflow-hidden transition-colors duration-200"
+        className="flex-1 min-w-[64px] max-w-[240px] h-8 sm:h-9 [@media(max-height:500px)]:h-7 bg-[#D2DCE6] border rounded-lg px-1.5 sm:px-2 flex items-center justify-between gap-1.5 overflow-hidden transition-colors duration-200"
         style={{ borderColor: activeColor }}
       >
         <div className="flex items-center gap-1.5 min-w-0 truncate">
@@ -295,18 +407,18 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
           ref={canvasRef}
           width={64}
           height={24}
-          className="w-[46px] sm:w-[64px] h-[22px] shrink-0 hidden md:block"
+          className="w-[46px] sm:w-[60px] h-[22px] shrink-0 hidden lg:block"
           aria-label="Visualisation sonore"
         />
       </div>
 
-      {/* Zone Droite : Lecture, Enregistrer, Métronome, Clavier, Installer, Aide */}
+      {/* Zone Droite : Lecture (Espace), Enregistrer (Entrée), Métronome (C), Clavier (`), Installer, Aide (=) */}
       <div className="flex items-center gap-1 shrink-0">
         <button
           type="button"
           onClick={onTogglePlay}
           title="Lancer ou mettre en pause la boucle (touche Espace)"
-          className={`flex items-center gap-1 h-8 [@media(max-height:500px)]:h-7 px-2 sm:px-2.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+          className={`flex items-center gap-1 h-8 [@media(max-height:500px)]:h-7 px-1.5 sm:px-2 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             isPlaying
               ? 'bg-[#059669] text-white hover:bg-[#047857]'
               : 'bg-[#EFF3F7] text-[#17212E] border border-[#BDCAD7] hover:bg-[#DFE7EF]'
@@ -318,13 +430,20 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
             <Play className="w-3.5 h-3.5 fill-current" />
           )}
           <span className="hidden md:inline">{isPlaying ? 'Pause' : 'Lecture'}</span>
+          <kbd
+            className={`font-mono-tabular text-[9px] font-bold px-1 rounded hidden sm:inline ${
+              isPlaying ? 'bg-white/20 text-white' : 'bg-[#D8E0E8] text-[#334155]'
+            }`}
+          >
+            Esp
+          </kbd>
         </button>
 
         <button
           type="button"
           onClick={onToggleRec}
           title="Enregistrer vos notes dans la boucle (touche Entrée)"
-          className={`flex items-center gap-1 h-8 [@media(max-height:500px)]:h-7 px-2 sm:px-2.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+          className={`flex items-center gap-1 h-8 [@media(max-height:500px)]:h-7 px-1.5 sm:px-2 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             isRecording
               ? 'bg-[#DC2626] text-white shadow-[0_0_12px_rgba(220,38,38,0.35)]'
               : 'bg-[#EFF3F7] text-[#17212E] border border-[#BDCAD7] hover:bg-[#DFE7EF]'
@@ -333,28 +452,45 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
           <Circle
             className={`w-2.5 h-2.5 ${isRecording ? 'fill-white' : 'fill-[#DC2626] text-[#DC2626]'}`}
           />
-          <span className="hidden lg:inline">{isRecording ? 'Enreg. actif' : 'Enregistrer'}</span>
-          <span className="lg:hidden hidden sm:inline">Rec</span>
+          <span className="hidden lg:inline">{isRecording ? 'Enreg.' : 'Rec'}</span>
+          <kbd
+            className={`font-mono-tabular text-[9px] font-bold px-1 rounded hidden sm:inline ${
+              isRecording ? 'bg-white/20 text-white' : 'bg-[#D8E0E8] text-[#334155]'
+            }`}
+          >
+            ↵
+          </kbd>
         </button>
 
         <button
           type="button"
           onClick={onToggleMetronome}
-          title={metronomeOn ? 'Couper le métronome' : 'Activer le métronome (clic de rythme)'}
+          title={
+            metronomeOn
+              ? 'Couper le métronome (touche C)'
+              : 'Activer le métronome / clic de rythme (touche C)'
+          }
           aria-label="Métronome"
-          className={`flex items-center justify-center h-8 w-8 [@media(max-height:500px)]:h-7 [@media(max-height:500px)]:w-7 rounded-md border text-xs font-semibold transition-colors shrink-0 cursor-pointer ${
+          className={`flex items-center justify-center gap-0.5 h-8 [@media(max-height:500px)]:h-7 px-1.5 rounded-md border text-xs font-semibold transition-colors shrink-0 cursor-pointer ${
             metronomeOn
               ? 'bg-[#17212E] border-[#17212E] text-white'
               : 'bg-[#EFF3F7] border-[#BDCAD7] text-[#475569] hover:text-[#17212E] hover:bg-[#DFE7EF]'
           }`}
         >
           {metronomeOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+          <kbd
+            className={`font-mono-tabular text-[9px] font-bold px-1 rounded hidden md:inline ${
+              metronomeOn ? 'bg-white/20 text-white' : 'bg-[#D8E0E8] text-[#334155]'
+            }`}
+          >
+            C
+          </kbd>
         </button>
 
         <button
           type="button"
           onClick={onToggleKeyboardLayout}
-          title="Basculer l'affichage des lettres entre QWERTY et AZERTY"
+          title={`Basculer QWERTY ↔ AZERTY (touche ${kBackquote})`}
           className="flex items-center gap-1 h-8 [@media(max-height:500px)]:h-7 px-1.5 sm:px-2 rounded-md bg-[#EFF3F7] hover:bg-[#DFE7EF] border border-[#BDCAD7] text-[10px] sm:text-[11px] font-mono-tabular font-bold text-[#17212E] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Keyboard className="w-3.5 h-3.5 text-[#475569] hidden xl:block" />
@@ -366,14 +502,17 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
         <button
           type="button"
           onClick={onOpenGuide}
-          title="Comment utiliser l'appli et carte des touches"
-          className="flex items-center justify-center h-8 w-8 [@media(max-height:500px)]:h-7 [@media(max-height:500px)]:w-7 rounded-md bg-[#EFF3F7] hover:bg-[#DFE7EF] border border-[#BDCAD7] text-[#17212E] transition-colors shrink-0 cursor-pointer"
+          title="Carte complète du clavier et guide téléchargeable (touche =)"
+          className="flex items-center justify-center gap-0.5 h-8 [@media(max-height:500px)]:h-7 px-1.5 rounded-md bg-[#EFF3F7] hover:bg-[#DFE7EF] border border-[#BDCAD7] text-[#17212E] transition-colors shrink-0 cursor-pointer"
           aria-label="Aide"
         >
           <HelpCircle
-            className="w-4 h-4"
+            className="w-3.5 h-3.5"
             style={{ color: contrastText === '#17212E' ? '#B45309' : activeColor }}
           />
+          <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155] hidden sm:inline">
+            =
+          </kbd>
         </button>
       </div>
     </header>

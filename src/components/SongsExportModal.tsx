@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
   Download,
@@ -47,14 +47,148 @@ export const SongsExportModal: React.FC<SongsExportModalProps> = ({
 }) => {
   const [exportBars, setExportBars] = useState<number>(2);
   const [justSaved, setJustSaved] = useState(false);
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+
+  const triggerSave = useCallback(
+    (asNew: boolean) => {
+      onSaveCurrentSong(asNew);
+      setJustSaved(true);
+      window.setTimeout(() => setJustSaved(false), 1600);
+    },
+    [onSaveCurrentSong]
+  );
+
+  useEffect(() => {
+    if (open) setSelectedIndex(0);
+  }, [open]);
+
+  useEffect(() => {
+    if (songs.length > 0 && selectedIndex >= songs.length) {
+      setSelectedIndex(songs.length - 1);
+    }
+  }, [songs.length, selectedIndex]);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const code = e.code;
+      const target = e.target as HTMLElement | null;
+      const isTyping = target && target.tagName === 'INPUT';
+
+      if (code === 'Escape') {
+        e.preventDefault();
+        if (isTyping) {
+          nameInputRef.current?.blur();
+        } else {
+          onClose();
+        }
+        return;
+      }
+
+      if (isTyping) {
+        if (code === 'Enter') {
+          e.preventDefault();
+          triggerSave(false);
+          nameInputRef.current?.blur();
+        }
+        return;
+      }
+
+      if (code === 'Digit9') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (code === 'KeyR') {
+        e.preventDefault();
+        nameInputRef.current?.focus();
+        nameInputRef.current?.select();
+        return;
+      }
+      if (code === 'KeyS') {
+        e.preventDefault();
+        triggerSave(false);
+        return;
+      }
+      if (code === 'KeyN') {
+        e.preventDefault();
+        onNewBlankSong();
+        return;
+      }
+      if (code === 'KeyW') {
+        e.preventDefault();
+        if (!isExportingWav && eventCount > 0) {
+          onExportWav(exportBars);
+        }
+        return;
+      }
+      if (code === 'Digit1' && !isExportingWav) {
+        e.preventDefault();
+        setExportBars(1);
+        return;
+      }
+      if (code === 'Digit2' && !isExportingWav) {
+        e.preventDefault();
+        setExportBars(2);
+        return;
+      }
+      if (code === 'Digit4' && !isExportingWav) {
+        e.preventDefault();
+        setExportBars(4);
+        return;
+      }
+
+      if (songs.length === 0) return;
+
+      if (code === 'ArrowDown') {
+        e.preventDefault();
+        setSelectedIndex((prev) => (prev + 1) % songs.length);
+        return;
+      }
+      if (code === 'ArrowUp') {
+        e.preventDefault();
+        setSelectedIndex((prev) => (prev - 1 + songs.length) % songs.length);
+        return;
+      }
+      if (code === 'Enter') {
+        e.preventDefault();
+        const chosen = songs[selectedIndex];
+        if (chosen) {
+          onLoadSong(chosen);
+          onClose();
+        }
+        return;
+      }
+      if (code === 'Delete' || code === 'Backspace') {
+        e.preventDefault();
+        const chosen = songs[selectedIndex];
+        if (chosen) {
+          onDeleteSong(chosen.id);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    eventCount,
+    exportBars,
+    isExportingWav,
+    onClose,
+    onDeleteSong,
+    onExportWav,
+    onLoadSong,
+    onNewBlankSong,
+    open,
+    selectedIndex,
+    songs,
+    triggerSave,
+  ]);
 
   if (!open) return null;
-
-  const triggerSave = (asNew: boolean) => {
-    onSaveCurrentSong(asNew);
-    setJustSaved(true);
-    window.setTimeout(() => setJustSaved(false), 1600);
-  };
 
   return (
     <div
@@ -73,7 +207,11 @@ export const SongsExportModal: React.FC<SongsExportModalProps> = ({
                 Mes morceaux &amp; Export Audio WAV
               </h2>
               <p className="text-[11px] text-[#475569] truncate">
-                Enregistrez plusieurs créations sur votre appareil ou téléchargez votre boucle en audio
+                Clavier : <strong className="text-[#17212E]">S</strong> sauver ·{' '}
+                <strong className="text-[#17212E]">R</strong> renommer ·{' '}
+                <strong className="text-[#17212E]">N</strong> nouveau ·{' '}
+                <strong className="text-[#17212E]">W</strong> WAV ·{' '}
+                <strong className="text-[#17212E]">↑↓ Entrée</strong> ouvrir
               </p>
             </div>
           </div>
@@ -82,8 +220,12 @@ export const SongsExportModal: React.FC<SongsExportModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Fermer"
-            className="p-1.5 rounded-md text-[#475569] hover:text-[#17212E] hover:bg-[#D5DFE9] cursor-pointer shrink-0"
+            title="Fermer (Échap ou 9)"
+            className="flex items-center gap-1 px-2 py-1 rounded-md text-[#475569] hover:text-[#17212E] hover:bg-[#D5DFE9] cursor-pointer shrink-0"
           >
+            <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155]">
+              Échap
+            </kbd>
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -92,21 +234,29 @@ export const SongsExportModal: React.FC<SongsExportModalProps> = ({
           {/* Bloc 1 : Sauvegarder le morceau en cours */}
           <div className="rounded-xl bg-[#EFF3F7] border border-[#BDCAD7] p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-[#17212E]">Morceau en cours</span>
+              <span className="text-xs font-bold text-[#17212E]">
+                Morceau en cours{' '}
+                <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155] ml-1">
+                  R
+                </kbd>
+              </span>
               <button
                 type="button"
-                onClick={() => {
-                  onNewBlankSong();
-                }}
+                onClick={onNewBlankSong}
+                title="Créer un nouveau morceau vide (touche N)"
                 className="flex items-center gap-1 h-7 px-2.5 rounded-md bg-[#E6ECF2] hover:bg-[#D5DFE9] border border-[#BDCAD7] text-[11px] font-semibold text-[#17212E] cursor-pointer"
               >
                 <FilePlus2 className="w-3.5 h-3.5 text-[#0284C7]" />
-                <span>Nouveau morceau vide</span>
+                <span>Nouveau vide</span>
+                <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155]">
+                  N
+                </kbd>
               </button>
             </div>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
               <input
+                ref={nameInputRef}
                 type="text"
                 value={currentSongName}
                 onChange={(e) => onChangeCurrentSongName(e.target.value)}
@@ -117,10 +267,14 @@ export const SongsExportModal: React.FC<SongsExportModalProps> = ({
                 <button
                   type="button"
                   onClick={() => triggerSave(false)}
+                  title="Sauvegarder (touche S)"
                   className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs font-bold cursor-pointer transition-colors"
                 >
                   {justSaved ? <Check className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
                   <span>{justSaved ? 'Sauvegardé !' : 'Sauvegarder'}</span>
+                  <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-white/20 text-white">
+                    S
+                  </kbd>
                 </button>
                 {currentSongId && (
                   <button
@@ -143,7 +297,8 @@ export const SongsExportModal: React.FC<SongsExportModalProps> = ({
                   Télécharger en fichier audio (.WAV)
                 </div>
                 <div className="text-[11px] text-[#475569]">
-                  Enregistre le son réel de votre boucle (instruments, effets et bruitages inclus)
+                  Touches <strong className="text-[#17212E]">1, 2, 4</strong> pour la durée ·{' '}
+                  <strong className="text-[#17212E]">W</strong> pour lancer l&apos;export
                 </div>
               </div>
 
@@ -187,6 +342,7 @@ export const SongsExportModal: React.FC<SongsExportModalProps> = ({
                 type="button"
                 disabled={eventCount === 0}
                 onClick={() => onExportWav(exportBars)}
+                title="Exporter en WAV (touche W)"
                 className="w-full h-9 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-45 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
               >
                 <Download className="w-4 h-4" />
@@ -195,6 +351,11 @@ export const SongsExportModal: React.FC<SongsExportModalProps> = ({
                     ? 'Ajoutez au moins un son dans la boucle pour exporter'
                     : `Exporter « ${currentSongName.trim() || 'Mon morceau'} » en WAV`}
                 </span>
+                {eventCount > 0 && (
+                  <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-white/20 text-white">
+                    W
+                  </kbd>
+                )}
               </button>
             )}
           </div>
@@ -207,21 +368,23 @@ export const SongsExportModal: React.FC<SongsExportModalProps> = ({
 
             {songs.length === 0 ? (
               <div className="rounded-xl bg-[#EFF3F7] border border-dashed border-[#BDCAD7] p-4 text-center text-xs text-[#475569]">
-                Aucun morceau sauvegardé pour l&apos;instant. Donnez un nom ci-dessus et cliquez sur « Sauvegarder ».
+                Aucun morceau sauvegardé pour l&apos;instant. Appuyez sur <strong>S</strong> pour sauvegarder.
               </div>
             ) : (
               <div className="space-y-1.5">
-                {songs.map((song) => {
+                {songs.map((song, idx) => {
                   const isCurrent = song.id === currentSongId;
+                  const isFocused = idx === selectedIndex;
                   const scaleName = getScaleById(song.scaleId).name;
                   return (
                     <div
                       key={song.id}
-                      className={`rounded-xl border p-2.5 flex items-center justify-between gap-2 transition-colors ${
+                      onMouseEnter={() => setSelectedIndex(idx)}
+                      className={`rounded-xl border p-2.5 flex items-center justify-between gap-2 transition-all ${
                         isCurrent
                           ? 'bg-[#E0F2FE] border-[#0284C7]'
                           : 'bg-[#EFF3F7] border-[#BDCAD7]'
-                      }`}
+                      } ${isFocused ? 'ring-2 ring-[#17212E] ring-offset-1 ring-offset-[#D8E0E8]' : ''}`}
                     >
                       <button
                         type="button"
@@ -253,7 +416,7 @@ export const SongsExportModal: React.FC<SongsExportModalProps> = ({
                         <button
                           type="button"
                           onClick={() => onDeleteSong(song.id)}
-                          title={`Supprimer ${song.name}`}
+                          title={`Supprimer ${song.name} (Suppr)`}
                           className="h-7 w-7 rounded-md bg-[#E6ECF2] hover:bg-[#FEE2E2] border border-[#BDCAD7] hover:border-[#EF4444]/60 text-[#475569] hover:text-[#B91C1C] flex items-center justify-center cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />

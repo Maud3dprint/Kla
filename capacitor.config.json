@@ -1,0 +1,8 @@
+{
+  "appId": "com.klasynth.app",
+  "appName": "KlaSynth",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}

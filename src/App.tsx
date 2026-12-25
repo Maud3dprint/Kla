@@ -3,13 +3,16 @@ import * as Tone from 'tone';
 import { RotateCw, X } from 'lucide-react';
 import { audioEngine, SampleStatusMap } from './audio/AudioEngine';
 import {
+  ARP_MODES,
   CUSTOM_SAMPLE_SLOTS,
   DEFAULT_QUICK_SLOTS,
   DRUM_PADS,
+  DRUM_SEQUENCER_LANES,
   getInstrumentById,
   getScaleById,
   INSTRUMENTS,
   PRESET_GROOVES,
+  SCALES,
   SLOT_CODES,
   transposeNote,
 } from './data/musicTheory';
@@ -178,9 +181,19 @@ export default function App() {
   const [mixerOpen, setMixerOpen] = useState<boolean>(false);
   const [songsModalOpen, setSongsModalOpen] = useState<boolean>(false);
   const [sampleStudioOpen, setSampleStudioOpen] = useState<boolean>(false);
+  const [presetMenuOpen, setPresetMenuOpen] = useState<boolean>(false);
   const [librarySlotTarget, setLibrarySlotTarget] = useState<number | null>(null);
+  const [sequencerCursorStep, setSequencerCursorStep] = useState<number>(0);
   const [portraitDismissed, setPortraitDismissed] = useState<boolean>(false);
   const [isNarrowPortrait, setIsNarrowPortrait] = useState<boolean>(false);
+
+  const anyOverlayOpen =
+    librarySlotTarget !== null ||
+    mixerOpen ||
+    songsModalOpen ||
+    sampleStudioOpen ||
+    guideOpen ||
+    presetMenuOpen;
 
   const scale = useMemo(() => getScaleById(scaleId), [scaleId]);
 
@@ -210,6 +223,13 @@ export default function App() {
   const lastLiveDisplayRef = useRef(0);
   const repeatIdRef = useRef<number | null>(null);
   const pressTimersRef = useRef<Record<string, number>>({});
+  const viewModeRef = useRef(viewMode);
+  const anyOverlayOpenRef = useRef(anyOverlayOpen);
+  const activeSlotIndexRef = useRef(activeSlotIndex);
+  const sequencerCursorRef = useRef(sequencerCursorStep);
+  const activeDrumLaneRef = useRef(activeDrumLane);
+  const activeSampleLaneRef = useRef(activeSampleLane);
+  const scaleIdRef = useRef(scaleId);
 
   eventsRef.current = events;
   mutedRef.current = mutedTracks;
@@ -223,6 +243,33 @@ export default function App() {
   arpModeRef.current = arpMode;
   samplerRateRef.current = samplerPlaybackRate;
   customSamplesRef.current = customSamples;
+  viewModeRef.current = viewMode;
+  anyOverlayOpenRef.current = anyOverlayOpen;
+  activeSlotIndexRef.current = activeSlotIndex;
+  sequencerCursorRef.current = sequencerCursorStep;
+  activeDrumLaneRef.current = activeDrumLane;
+  activeSampleLaneRef.current = activeSampleLane;
+  scaleIdRef.current = scaleId;
+
+  const flashDisplay = useCallback((primary: string, secondary: string) => {
+    const now = Date.now();
+    lastLiveDisplayRef.current = now;
+    setActiveDisplay({
+      primary,
+      secondary,
+      instrumentName: getInstrumentById(activeInstrumentRef.current).name,
+      timestamp: now,
+    });
+  }, []);
+
+  const closeAllOverlays = useCallback(() => {
+    setLibrarySlotTarget(null);
+    setMixerOpen(false);
+    setSongsModalOpen(false);
+    setSampleStudioOpen(false);
+    setGuideOpen(false);
+    setPresetMenuOpen(false);
+  }, []);
 
   // Preload active 6 favorite instruments + any instruments present in the saved loop + custom IndexedDB samples
   useEffect(() => {
@@ -1271,37 +1318,81 @@ export default function App() {
     });
   }, []);
 
-  // Clavier Bluetooth (position physique KeyboardEvent.code)
+  // Clavier Bluetooth & PC 100% complet (position physique KeyboardEvent.code)
   useEffect(() => {
+    const REPEATABLE_CODES = new Set([
+      'ArrowUp',
+      'ArrowDown',
+      'ArrowLeft',
+      'ArrowRight',
+      'Comma',
+      'Period',
+      'Semicolon',
+      'Quote',
+    ]);
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.repeat) return;
-
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')
-      ) {
-        return;
-      }
-
       const code = e.code;
 
+      // Ctrl+Z / Cmd+Z pour Annuler (sauf si saisie dans un champ texte)
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
+
+      if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+        if (!isTyping && code === 'KeyZ') {
+          e.preventDefault();
+          handleUndo();
+          flashDisplay('Annuler', 'Dernière action annulée');
+        }
+        return;
+      }
+      if (e.altKey) return;
+
+      // Quand une fenêtre / menu est ouvert, elle gère sa propre navigation clavier
+      if (anyOverlayOpenRef.current) {
+        return;
+      }
+
+      if (isTyping) return;
+      if (e.repeat && !REPEATABLE_CODES.has(code)) return;
+
+      // Échap : tout arrêter proprement (lecture + enregistrement + notes)
+      if (code === 'Escape') {
+        e.preventDefault();
+        stopTransport();
+        heldChordsRef.current = [];
+        audioEngine.releaseAllLive();
+        setPressedCodes(new Set());
+        flashDisplay('Stop', 'Lecture et notes arrêtées');
+        return;
+      }
+
+      // Tab : basculer Mode Jouer ↔ Mode MIDI
+      if (code === 'Tab') {
+        e.preventDefault();
+        const nextMode: AppViewMode = viewModeRef.current === 'play' ? 'midi' : 'play';
+        setViewMode(nextMode);
+        flashDisplay(nextMode === 'midi' ? 'MIDI' : 'Jouer', nextMode === 'midi' ? 'Édition visuelle des notes' : 'Clavier en direct');
+        return;
+      }
+
+      // Espace : Lecture / Pause
       if (code === 'Space') {
         e.preventDefault();
+        const willPlay = !isPlayingRef.current;
         handleTogglePlay();
+        flashDisplay(willPlay ? 'Lecture' : 'Pause', willPlay ? 'Boucle en cours' : 'Boucle en pause');
         return;
       }
 
+      // Entrée : Enregistrer / Stop Enreg.
       if (code === 'Enter') {
         e.preventDefault();
+        const willRec = !isPlayingRef.current || !isRecordingRef.current;
         handleToggleRec();
-        return;
-      }
-
-      if (code === 'Backspace') {
-        e.preventDefault();
-        handleClearTrack(activeInstrumentRef.current);
+        flashDisplay(willRec ? 'REC ●' : 'REC Off', willRec ? 'Enregistrement actif' : 'Enregistrement arrêté');
         return;
       }
 
@@ -1325,6 +1416,202 @@ export default function App() {
         return;
       }
 
+      // Rangée du haut (7, 8, 9, 0, -, =, `) : tous les menus & fenêtres
+      if (code === 'Digit7') {
+        e.preventDefault();
+        closeAllOverlays();
+        setLibrarySlotTarget(activeSlotIndexRef.current);
+        return;
+      }
+      if (code === 'Digit8') {
+        e.preventDefault();
+        closeAllOverlays();
+        setPresetMenuOpen(true);
+        return;
+      }
+      if (code === 'Digit9') {
+        e.preventDefault();
+        closeAllOverlays();
+        setSongsModalOpen(true);
+        return;
+      }
+      if (code === 'Digit0') {
+        e.preventDefault();
+        closeAllOverlays();
+        setMixerOpen(true);
+        return;
+      }
+      if (code === 'Minus') {
+        e.preventDefault();
+        closeAllOverlays();
+        setSampleStudioOpen(true);
+        return;
+      }
+      if (code === 'Equal') {
+        e.preventDefault();
+        closeAllOverlays();
+        setGuideOpen(true);
+        return;
+      }
+      if (code === 'Backquote') {
+        e.preventDefault();
+        setKeyboardLayout((prev) => {
+          const next = prev === 'qwerty' ? 'azerty' : 'qwerty';
+          flashDisplay(next.toUpperCase(), 'Affichage du clavier changé');
+          return next;
+        });
+        return;
+      }
+
+      // [ et ] : Gamme précédente / suivante
+      if (code === 'BracketLeft' || code === 'BracketRight') {
+        e.preventDefault();
+        const idx = SCALES.findIndex((s) => s.id === scaleIdRef.current);
+        const delta = code === 'BracketRight' ? 1 : -1;
+        const nextScale = SCALES[(idx + delta + SCALES.length) % SCALES.length];
+        setScaleId(nextScale.id);
+        flashDisplay(nextScale.name, `Gamme · ${nextScale.mood}`);
+        return;
+      }
+
+      // C : Métronome On / Off
+      if (code === 'KeyC') {
+        e.preventDefault();
+        setMetronomeOn((prev) => {
+          const next = !prev;
+          flashDisplay(next ? 'Clic ON' : 'Clic OFF', next ? 'Métronome activé' : 'Métronome coupé');
+          return next;
+        });
+        return;
+      }
+
+      // B : Annuler la dernière action
+      if (code === 'KeyB') {
+        e.preventDefault();
+        handleUndo();
+        flashDisplay('Annuler', 'Retour en arrière');
+        return;
+      }
+
+      // N : Couper / Remettre le son (Mute) de l'instrument actif
+      if (code === 'KeyN') {
+        e.preventDefault();
+        const inst = activeInstrumentRef.current;
+        const cfg = getInstrumentById(inst);
+        setMutedTracks((prev) => {
+          const nextMuted = !prev[inst];
+          flashDisplay(nextMuted ? 'Muet' : 'Actif', `${cfg.shortName} ${nextMuted ? 'coupé' : 'réactivé'}`);
+          return { ...prev, [inst]: nextMuted };
+        });
+        return;
+      }
+
+      // En mode MIDI, MidiEditorView gère la grille, les flèches et les touches de retouche
+      if (viewModeRef.current === 'midi') {
+        return;
+      }
+
+      // ---- MODE JOUER : commandes de boucle, effets et jeu en direct ----
+
+      // Retour : effacer piste active | Shift+Retour ou Suppr : tout effacer
+      if (code === 'Delete' || (code === 'Backspace' && e.shiftKey)) {
+        e.preventDefault();
+        handleClearAll();
+        flashDisplay('Vidé', 'Toute la boucle effacée');
+        return;
+      }
+      if (code === 'Backspace') {
+        e.preventDefault();
+        const cfg = getInstrumentById(activeInstrumentRef.current);
+        handleClearTrack(activeInstrumentRef.current);
+        flashDisplay('Effacé', `Piste ${cfg.shortName} vidée`);
+        return;
+      }
+
+      // V : Changer le mode Arpégiateur (Normal -> Arpège ↑ -> Arpège ↕ -> Rythme)
+      if (code === 'KeyV') {
+        e.preventDefault();
+        const idx = ARP_MODES.findIndex((m) => m.id === arpModeRef.current);
+        const next = ARP_MODES[(idx + 1) % ARP_MODES.length];
+        setArpMode(next.id);
+        flashDisplay(next.label, next.hint);
+        return;
+      }
+
+      // M : Changer la piste Batterie / Bruitage dans le séquenceur 16 pas
+      if (code === 'KeyM') {
+        e.preventDefault();
+        if (activeInstrumentRef.current === 'drums') {
+          const idx = DRUM_SEQUENCER_LANES.indexOf(activeDrumLaneRef.current);
+          const nextLane = DRUM_SEQUENCER_LANES[(idx + 1) % DRUM_SEQUENCER_LANES.length];
+          setActiveDrumLane(nextLane);
+          const pad = DRUM_PADS.find((p) => p.id === nextLane);
+          flashDisplay(pad?.shortName ?? nextLane, 'Piste batterie 16 temps');
+        } else if (activeInstrumentRef.current === 'sampler') {
+          const idx = CUSTOM_SAMPLE_SLOTS.findIndex((s) => s.id === activeSampleLaneRef.current);
+          const nextSlot = CUSTOM_SAMPLE_SLOTS[(idx + 1) % CUSTOM_SAMPLE_SLOTS.length];
+          setActiveSampleLane(nextSlot.id);
+          const label = customSamplesRef.current[nextSlot.id]?.name ?? nextSlot.defaultName;
+          flashDisplay(label.slice(0, 8), 'Piste bruitage 16 temps');
+        }
+        return;
+      }
+
+      // ← / → : Déplacer le curseur sur les 16 temps | L : Activer / Retirer la case
+      if (code === 'ArrowLeft') {
+        e.preventDefault();
+        setSequencerCursorStep((prev) => (prev + 15) % 16);
+        return;
+      }
+      if (code === 'ArrowRight') {
+        e.preventDefault();
+        setSequencerCursorStep((prev) => (prev + 1) % 16);
+        return;
+      }
+      if (code === 'KeyL') {
+        e.preventDefault();
+        const step = sequencerCursorRef.current;
+        handleStepClick(step);
+        flashDisplay(`Temps ${step + 1}`, 'Case modifiée au clavier');
+        return;
+      }
+
+      // ↑ / ↓ : Vitesse (BPM) +2 / -2
+      if (code === 'ArrowUp' || code === 'ArrowDown') {
+        e.preventDefault();
+        const delta = code === 'ArrowUp' ? 2 : -2;
+        setFx((prev) => {
+          const bpm = Math.max(60, Math.min(165, prev.bpm + delta));
+          flashDisplay(`${bpm} BPM`, 'Vitesse du rythme');
+          return { ...prev, bpm };
+        });
+        return;
+      }
+
+      // , / . : Réverbe -5% / +5%
+      if (code === 'Comma' || code === 'Period') {
+        e.preventDefault();
+        const delta = code === 'Period' ? 5 : -5;
+        setFx((prev) => {
+          const reverb = Math.max(0, Math.min(100, prev.reverb + delta));
+          flashDisplay(`Rév ${reverb}%`, 'Réverbe & ambiance');
+          return { ...prev, reverb };
+        });
+        return;
+      }
+
+      // ; / ' : Filtre -5% / +5%
+      if (code === 'Semicolon' || code === 'Quote') {
+        e.preventDefault();
+        const delta = code === 'Quote' ? 5 : -5;
+        setFx((prev) => {
+          const filter = Math.max(0, Math.min(100, prev.filter + delta));
+          flashDisplay(`Fil ${filter}%`, 'Clarté du filtre');
+          return { ...prev, filter };
+        });
+        return;
+      }
+
       if (code === 'KeyU') {
         e.preventDefault();
         handleStutterChange(true);
@@ -1337,22 +1624,38 @@ export default function App() {
       }
       if (code === 'KeyO') {
         e.preventDefault();
-        setFx((prev) => ({ ...prev, styloGlide: !prev.styloGlide }));
+        setFx((prev) => {
+          const next = !prev.styloGlide;
+          flashDisplay(next ? 'Glissé ON' : 'Glissé OFF', 'Stylophone · Notes glissées');
+          return { ...prev, styloGlide: next };
+        });
         return;
       }
       if (code === 'KeyP') {
         e.preventDefault();
-        setFx((prev) => ({ ...prev, styloVibrato: !prev.styloVibrato }));
+        setFx((prev) => {
+          const next = !prev.styloVibrato;
+          flashDisplay(next ? 'Vibr. ON' : 'Vibr. OFF', 'Stylophone · Vibrato');
+          return { ...prev, styloVibrato: next };
+        });
         return;
       }
       if (code === 'KeyZ') {
         e.preventDefault();
-        setOctaveShift((prev) => Math.max(-1, prev - 1));
+        setOctaveShift((prev) => {
+          const next = Math.max(-1, prev - 1);
+          flashDisplay(`Oct ${next > 0 ? `+${next}` : next}`, 'Plus grave');
+          return next;
+        });
         return;
       }
       if (code === 'KeyX') {
         e.preventDefault();
-        setOctaveShift((prev) => Math.min(1, prev + 1));
+        setOctaveShift((prev) => {
+          const next = Math.min(1, prev + 1);
+          flashDisplay(`Oct ${next > 0 ? `+${next}` : next}`, 'Plus aigu');
+          return next;
+        });
         return;
       }
 
@@ -1365,7 +1668,9 @@ export default function App() {
           if (chordIdx === 5) {
             setSampleStudioOpen(true);
           } else {
-            setSamplerPlaybackRate(SAMPLER_RATES[chordIdx] ?? 1);
+            const rate = SAMPLER_RATES[chordIdx] ?? 1;
+            setSamplerPlaybackRate(rate);
+            flashDisplay(`×${rate}`, 'Vitesse des bruitages');
           }
         } else {
           handlePressChord(scaleRef.current.chords[chordIdx]);
@@ -1416,18 +1721,24 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp);
     };
   }, [
+    closeAllOverlays,
+    flashDisplay,
+    handleClearAll,
     handleClearTrack,
     handleFilterRiseChange,
     handlePressChord,
     handlePressMelody,
     handleReleaseChord,
     handleReleaseMelody,
+    handleStepClick,
     handleStutterChange,
     handleTogglePlay,
     handleToggleRec,
     handleTriggerCustomSample,
     handleTriggerDrum,
     handleTriggerDrumCombo,
+    handleUndo,
+    stopTransport,
   ]);
 
   const trackEventCounts = useMemo(() => {
@@ -1482,6 +1793,8 @@ export default function App() {
           setKeyboardLayout((prev) => (prev === 'qwerty' ? 'azerty' : 'qwerty'))
         }
         activeDisplay={activeDisplay}
+        presetMenuOpen={presetMenuOpen}
+        onSetPresetMenuOpen={setPresetMenuOpen}
         onLoadPreset={handleLoadPreset}
         onOpenSongsExport={() => setSongsModalOpen(true)}
         onOpenMixer={() => setMixerOpen(true)}
@@ -1495,6 +1808,7 @@ export default function App() {
         quickSlots={quickSlots}
         activeSlotIndex={activeSlotIndex}
         activeInstrument={activeInstrument}
+        keyboardLayout={keyboardLayout}
         onSelectSlot={(idx) => {
           void audioEngine.ensureStarted();
           heldChordsRef.current = [];
@@ -1523,6 +1837,8 @@ export default function App() {
         <MidiEditorView
           scale={scale}
           activeInstrument={activeInstrument}
+          keyboardLayout={keyboardLayout}
+          keyboardActive={!anyOverlayOpen}
           onSelectInstrument={handleSelectInstrumentFromMidi}
           events={events}
           currentStep={currentStep}
@@ -1539,12 +1855,15 @@ export default function App() {
           {/* ÉTAGE 3 — Boucle 16 temps & Effets sonores */}
           <SequencerFxDeck
             activeInstrument={activeInstrument}
+            keyboardLayout={keyboardLayout}
             activeDrumLane={activeDrumLane}
             onSelectDrumLane={setActiveDrumLane}
             activeSampleLane={activeSampleLane}
             onSelectSampleLane={setActiveSampleLane}
             customSamples={customSamples}
             currentStep={currentStep}
+            cursorStep={sequencerCursorStep}
+            onSelectCursorStep={setSequencerCursorStep}
             isPlaying={isPlaying}
             isRecording={isRecording}
             events={events}
@@ -1592,6 +1911,7 @@ export default function App() {
         open={librarySlotTarget !== null}
         onClose={() => setLibrarySlotTarget(null)}
         targetSlotIndex={librarySlotTarget ?? activeSlotIndex}
+        onChangeTargetSlot={(idx) => setLibrarySlotTarget(idx)}
         quickSlots={quickSlots}
         activeInstrument={activeInstrument}
         sampleStatus={sampleStatus}

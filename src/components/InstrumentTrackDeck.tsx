@@ -2,12 +2,14 @@ import React from 'react';
 import { ArrowLeftRight, Loader2, Music2, Trash2, Volume2, VolumeX } from 'lucide-react';
 import { SampleStatusMap } from '../audio/AudioEngine';
 import { getContrastText, getInstrumentById, INSTRUMENTS } from '../data/musicTheory';
-import { InstrumentId } from '../types/music';
+import { InstrumentId, KeyboardLayout } from '../types/music';
+import { getKeyLabel } from '../utils/keyboardMap';
 
 interface InstrumentTrackDeckProps {
   quickSlots: InstrumentId[];
   activeSlotIndex: number;
   activeInstrument: InstrumentId;
+  keyboardLayout: KeyboardLayout;
   onSelectSlot: (slotIndex: number) => void;
   onOpenLibraryForSlot: (slotIndex: number) => void;
   sampleStatus: SampleStatusMap;
@@ -25,6 +27,7 @@ export const InstrumentTrackDeck: React.FC<InstrumentTrackDeckProps> = ({
   quickSlots,
   activeSlotIndex,
   activeInstrument,
+  keyboardLayout,
   onSelectSlot,
   onOpenLibraryForSlot,
   sampleStatus,
@@ -39,6 +42,9 @@ export const InstrumentTrackDeck: React.FC<InstrumentTrackDeckProps> = ({
 }) => {
   const activeCfg = getInstrumentById(activeInstrument);
   const activeContrast = getContrastText(activeCfg.accentColor);
+  const kMute = getKeyLabel('KeyN', keyboardLayout);
+  const kBracketL = getKeyLabel('BracketLeft', keyboardLayout);
+  const kBracketR = getKeyLabel('BracketRight', keyboardLayout);
 
   return (
     <section aria-label="Choix de l'instrument" className="shrink-0 flex flex-col gap-1">
@@ -50,8 +56,9 @@ export const InstrumentTrackDeck: React.FC<InstrumentTrackDeckProps> = ({
           <button
             type="button"
             onClick={() => onOpenLibraryForSlot(activeSlotIndex)}
+            title="Ouvrir la bibliothèque des 29 vrais instruments (touche 7)"
             style={{ borderColor: activeCfg.accentColor }}
-            className="flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-[#EFF3F7] hover:bg-[#DFE7EF] border text-[11px] font-semibold text-[#17212E] transition-colors whitespace-nowrap cursor-pointer"
+            className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EFF3F7] hover:bg-[#DFE7EF] border text-[11px] font-semibold text-[#17212E] transition-colors whitespace-nowrap cursor-pointer"
           >
             <Music2
               className="w-3 h-3"
@@ -59,14 +66,23 @@ export const InstrumentTrackDeck: React.FC<InstrumentTrackDeckProps> = ({
                 color: activeContrast === '#17212E' ? '#B45309' : activeCfg.accentColor,
               }}
             />
-            <span>Changer / Voir les {INSTRUMENTS.length} instruments</span>
+            <span>Changer / {INSTRUMENTS.length} sons</span>
+            <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155]">
+              7
+            </kbd>
           </button>
+
+          <span className="text-[10px] font-medium text-[#475569] hidden lg:inline">
+            Gamme : <kbd className="font-mono-tabular font-bold px-1 rounded bg-[#E6ECF2] border border-[#BDCAD7] text-[#17212E]">{kBracketL}</kbd>{' '}
+            <kbd className="font-mono-tabular font-bold px-1 rounded bg-[#E6ECF2] border border-[#BDCAD7] text-[#17212E]">{kBracketR}</kbd>
+            {' · '}Muet : <kbd className="font-mono-tabular font-bold px-1 rounded bg-[#E6ECF2] border border-[#BDCAD7] text-[#17212E]">{kMute}</kbd>
+          </span>
         </div>
 
         {activeInstrument === 'stylophone' && (
           <div className="flex items-center gap-1.5">
             <span className="text-[10px] font-medium text-[#475569] hidden sm:inline">
-              Options Stylophone :
+              Stylophone :
             </span>
             <button
               type="button"
@@ -77,13 +93,16 @@ export const InstrumentTrackDeck: React.FC<InstrumentTrackDeckProps> = ({
                   ? { backgroundColor: activeCfg.accentColor, color: activeContrast }
                   : undefined
               }
-              className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 styloGlide
                   ? ''
                   : 'bg-[#EFF3F7] text-[#475569] border border-[#BDCAD7] hover:text-[#17212E]'
               }`}
             >
-              Notes glissées {styloGlide ? '· Oui' : '· Non'}
+              <span>Glissé {styloGlide ? '· Oui' : '· Non'}</span>
+              <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-black/15">
+                O
+              </kbd>
             </button>
             <button
               type="button"
@@ -94,13 +113,16 @@ export const InstrumentTrackDeck: React.FC<InstrumentTrackDeckProps> = ({
                   ? { backgroundColor: activeCfg.accentColor, color: activeContrast }
                   : undefined
               }
-              className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 styloVibrato
                   ? ''
                   : 'bg-[#EFF3F7] text-[#475569] border border-[#BDCAD7] hover:text-[#17212E]'
               }`}
             >
-              Vibrato {styloVibrato ? '· Oui' : '· Non'}
+              <span>Vibrato {styloVibrato ? '· Oui' : '· Non'}</span>
+              <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-black/15">
+                P
+              </kbd>
             </button>
           </div>
         )}
@@ -182,7 +204,7 @@ export const InstrumentTrackDeck: React.FC<InstrumentTrackDeckProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenLibraryForSlot(slotIndex)}
-                    title={`Remplacer l'instrument de la touche ${slotIndex + 1}`}
+                    title={`Remplacer l'instrument de la touche ${slotIndex + 1} (touche 7)`}
                     aria-label={`Changer l'instrument de la touche ${slotIndex + 1}`}
                     className="w-5 h-5 [@media(max-height:500px)]:w-4 [@media(max-height:500px)]:h-4 rounded-md flex items-center justify-center bg-[#E6ECF2] text-[#475569] hover:text-[#17212E] hover:bg-[#D5DFE9] border border-[#BDCAD7] transition-colors cursor-pointer"
                   >
@@ -216,7 +238,11 @@ export const InstrumentTrackDeck: React.FC<InstrumentTrackDeckProps> = ({
                       <button
                         type="button"
                         onClick={() => onToggleMute(inst.id)}
-                        title={isMuted ? `Remettre le son (${inst.name})` : `Couper le son (${inst.name})`}
+                        title={
+                          isMuted
+                            ? `Remettre le son (${inst.name} · touche ${kMute})`
+                            : `Couper le son (${inst.name} · touche ${kMute})`
+                        }
                         aria-label={isMuted ? `Remettre ${inst.name}` : `Couper ${inst.name}`}
                         className={`w-5 h-5 rounded flex items-center justify-center transition-colors cursor-pointer ${
                           isMuted
@@ -230,7 +256,7 @@ export const InstrumentTrackDeck: React.FC<InstrumentTrackDeckProps> = ({
                       <button
                         type="button"
                         onClick={() => onClearTrack(inst.id)}
-                        title={`Effacer la piste ${inst.name}`}
+                        title={`Effacer la piste ${inst.name} (touche Retour ⌫)`}
                         aria-label={`Effacer la piste ${inst.name}`}
                         className="w-5 h-5 rounded flex items-center justify-center bg-[#E6ECF2] text-[#475569] hover:text-[#B91C1C] hover:bg-[#FEE2E2] hover:border-[#EF4444]/50 border border-[#BDCAD7] transition-colors cursor-pointer"
                       >
