@@ -55,8 +55,8 @@ const DRUM_COMBO_PADS = [
 const SAMPLER_SPEED_PRESETS = [
   { label: 'Normal ×1', sub: 'Voix originale', rate: 1 },
   { label: 'Aigu +', sub: 'Plus vif (×1.25)', rate: 1.25 },
-  { label: 'Très aigu', sub: 'Effet cartoon (×1.5)', rate: 1.5 },
-  { label: 'Grave -', sub: 'Plus profond (×0.8)', rate: 0.8 },
+  { label: 'Très aigu', sub: 'Cartoon (×1.5)', rate: 1.5 },
+  { label: 'Grave -', sub: 'Profond (×0.8)', rate: 0.8 },
   { label: 'Très grave', sub: 'Ralenti (×0.62)', rate: 0.62 },
 ];
 
@@ -118,31 +118,31 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
   return (
     <section
       aria-label="Clavier pour jouer les accords et la mélodie"
-      className="flex-1 min-h-0 flex flex-col gap-1.5 [@media(max-height:500px)]:gap-1"
+      className="flex-1 min-h-0 flex flex-col gap-1.5 [@media(max-height:540px)]:gap-1 overflow-hidden"
     >
       {/* Ligne du haut : 6 Accords (ou Rythmes doubles / Effets vitesse Bruitages) */}
-      <div className="flex-1 min-h-0 flex flex-col gap-1 [@media(max-height:500px)]:gap-0.5">
-        <div className="flex items-center justify-between gap-2 px-0.5 flex-wrap">
-          <span className="text-[11px] font-bold text-[#334155] flex items-center gap-1.5">
-            <span>
+      <div className="flex-1 min-h-0 flex flex-col gap-1 [@media(max-height:540px)]:gap-0.5 overflow-hidden">
+        <div className="shrink-0 flex items-center justify-between gap-1.5 px-0.5 flex-nowrap">
+          <span className="text-[11px] [@media(max-height:540px)]:text-[10px] font-bold text-[#334155] flex items-center gap-1.5 truncate">
+            <span className="truncate">
               {isDrums
-                ? `3. Rythmes doubles (${chordKeysText})`
+                ? `3. Rythmes (${chordKeysText})`
                 : isSampler
-                  ? `3. Effet de vitesse & Micro (${chordKeysText})`
-                  : `3. Accords faciles (${chordKeysText})`}
+                  ? `3. Vitesse & Micro (${chordKeysText})`
+                  : `3. Accords (${chordKeysText})`}
             </span>
             <span
-              className="px-1.5 py-0.5 rounded text-[10px] font-bold"
+              className="px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded text-[10px] font-bold shrink-0"
               style={{ backgroundColor: color, color: contrastText }}
             >
-              {instInfo.name}
+              {instInfo.shortName}
             </span>
           </span>
 
           {/* Mode Arpégiateur / Rythme automatique pour les accords (touche V) */}
           {!isDrums && !isSampler && (
             <div
-              className="flex items-center gap-1 bg-[#E6ECF2] p-0.5 rounded-lg border border-[#BDCAD7]"
+              className="flex items-center gap-0.5 bg-[#E6ECF2] p-0.5 rounded-lg border border-[#BDCAD7] shrink-0"
               title="Changer le mode Arpégiateur au clavier (touche V)"
             >
               {ARP_MODES.map((m) => {
@@ -154,7 +154,7 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                     onClick={() => onChangeArpMode(m.id)}
                     title={`${m.hint} (touche V)`}
                     style={active ? { backgroundColor: color, color: contrastText } : undefined}
-                    className={`px-2 py-0.5 rounded text-[10px] sm:text-[11px] transition-colors whitespace-nowrap cursor-pointer ${
+                    className={`px-2 [@media(max-height:540px)]:px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded text-[10px] transition-colors whitespace-nowrap cursor-pointer ${
                       active ? 'font-bold' : 'font-semibold text-[#475569] hover:text-[#17212E]'
                     }`}
                   >
@@ -162,14 +162,14 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                   </button>
                 );
               })}
-              <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155]">
+              <kbd className="font-mono-tabular text-[8px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155]">
                 V
               </kbd>
             </div>
           )}
         </div>
 
-        <div className="flex-1 min-h-0 grid grid-cols-6 gap-1.5 sm:gap-2">
+        <div className="flex-1 min-h-0 grid grid-cols-6 gap-1.5 [@media(max-height:540px)]:gap-1 overflow-hidden">
           {isSampler
             ? CHORD_KEY_SLOTS.map((slot, index) => {
                 const keyLegend = keyboardLayout === 'qwerty' ? slot.qwerty : slot.azerty;
@@ -184,24 +184,19 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                         borderColor: '#17212E',
                         color: contrastText,
                       }}
-                      className="rounded-xl border p-2 flex flex-col justify-between text-left transition-all duration-75 cursor-pointer shadow-xs hover:brightness-95"
+                      className="min-h-0 overflow-hidden rounded-xl [@media(max-height:540px)]:rounded-lg border p-2 [@media(max-height:540px)]:p-1.5 flex flex-col justify-between text-left transition-all duration-75 cursor-pointer shadow-xs hover:brightness-95"
                     >
                       <div className="flex items-center justify-between w-full">
                         <span
                           style={{ backgroundColor: pressedBadgeBg, color: contrastText }}
-                          className="font-mono-tabular text-[11px] font-bold px-1.5 py-0.5 rounded-md"
+                          className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded"
                         >
                           {keyLegend}
                         </span>
-                        <Mic className="w-4 h-4" />
+                        <Mic className="w-3.5 h-3.5" />
                       </div>
-                      <div>
-                        <div className="text-xs sm:text-sm font-bold leading-tight">
-                          Enregistrer / Importer
-                        </div>
-                        <div className="text-[10px] opacity-85 hidden sm:block">
-                          Ouvrir le studio micro
-                        </div>
+                      <div className="text-xs [@media(max-height:540px)]:text-[11px] font-bold leading-tight truncate">
+                        Studio Micro
                       </div>
                     </button>
                   );
@@ -228,7 +223,7 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                             borderColor: `${color}78`,
                           }
                     }
-                    className={`rounded-xl border p-2 flex flex-col justify-between text-left transition-all duration-75 cursor-pointer shadow-xs ${
+                    className={`min-h-0 overflow-hidden rounded-xl [@media(max-height:540px)]:rounded-lg border p-2 [@media(max-height:540px)]:p-1.5 flex flex-col justify-between text-left transition-all duration-75 cursor-pointer shadow-xs ${
                       isSelected ? '' : 'text-[#17212E] hover:brightness-[0.97]'
                     }`}
                   >
@@ -238,15 +233,15 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                           ? { backgroundColor: pressedBadgeBg, color: contrastText }
                           : { backgroundColor: color, color: contrastText }
                       }
-                      className="font-mono-tabular text-[11px] font-bold px-1.5 py-0.5 rounded-md w-fit"
+                      className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded w-fit"
                     >
                       {keyLegend}
                     </span>
-                    <div>
-                      <div className="text-xs sm:text-sm font-bold leading-tight truncate">
+                    <div className="min-w-0">
+                      <div className="text-xs [@media(max-height:540px)]:text-[11px] font-bold leading-tight truncate">
                         {preset.label}
                       </div>
-                      <div className="text-[10px] opacity-80 truncate hidden sm:block">
+                      <div className="text-[10px] opacity-80 truncate landscape-hide">
                         {preset.sub}
                       </div>
                     </div>
@@ -281,7 +276,7 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                               borderColor: `${color}78`,
                             }
                       }
-                      className={`relative rounded-xl border p-2 flex flex-col justify-between text-left transition-all duration-75 select-none touch-none cursor-pointer shadow-xs ${
+                      className={`min-h-0 overflow-hidden relative rounded-xl [@media(max-height:540px)]:rounded-lg border p-2 [@media(max-height:540px)]:p-1.5 flex flex-col justify-between text-left transition-all duration-75 select-none touch-none cursor-pointer shadow-xs ${
                         isPressed ? 'translate-y-0.5' : 'text-[#17212E] hover:brightness-[0.97]'
                       }`}
                     >
@@ -291,16 +286,16 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                             ? { backgroundColor: pressedBadgeBg, color: contrastText }
                             : { backgroundColor: color, color: contrastText }
                         }
-                        className="font-mono-tabular text-[11px] font-bold px-1.5 py-0.5 rounded-md w-fit"
+                        className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded w-fit"
                       >
                         {keyLegend}
                       </span>
 
-                      <div>
-                        <div className="text-xs sm:text-sm font-bold leading-tight truncate">
+                      <div className="min-w-0">
+                        <div className="text-xs [@media(max-height:540px)]:text-[11px] font-bold leading-tight truncate">
                           {combo.label}
                         </div>
-                        <div className="text-[10px] opacity-80 truncate hidden sm:block">
+                        <div className="text-[10px] opacity-80 truncate landscape-hide">
                           {combo.sub}
                         </div>
                       </div>
@@ -336,27 +331,36 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                               borderColor: `${color}78`,
                             }
                       }
-                      className={`relative rounded-xl border p-2 sm:p-2.5 [@media(max-height:500px)]:p-1.5 flex flex-col justify-between text-left transition-all duration-75 select-none touch-none cursor-pointer shadow-xs ${
+                      className={`min-h-0 overflow-hidden relative rounded-xl [@media(max-height:540px)]:rounded-lg border p-2 [@media(max-height:540px)]:px-1.5 [@media(max-height:540px)]:py-1 flex flex-col justify-between text-left transition-all duration-75 select-none touch-none cursor-pointer shadow-xs ${
                         isPressed ? 'translate-y-0.5' : 'text-[#17212E] hover:brightness-[0.97]'
                       }`}
                     >
-                      <span
-                        style={
-                          isPressed
-                            ? { backgroundColor: pressedBadgeBg, color: contrastText }
-                            : { backgroundColor: color, color: contrastText }
-                        }
-                        className="font-mono-tabular text-[11px] [@media(max-height:500px)]:text-[10px] font-bold px-1.5 py-0.5 [@media(max-height:500px)]:py-0 rounded-md w-fit"
-                      >
-                        {keyLegend}
-                      </span>
+                      <div className="flex items-center justify-between gap-1 w-full">
+                        <span
+                          style={
+                            isPressed
+                              ? { backgroundColor: pressedBadgeBg, color: contrastText }
+                              : { backgroundColor: color, color: contrastText }
+                          }
+                          className="font-mono-tabular text-[11px] [@media(max-height:540px)]:text-[10px] font-bold px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded w-fit shrink-0"
+                        >
+                          {keyLegend}
+                        </span>
+                        <span
+                          className={`hidden [@media(max-height:540px)]:inline text-[10px] font-medium truncate ${
+                            isPressed ? 'opacity-85' : 'text-[#475569]'
+                          }`}
+                        >
+                          {chord.shortFrench}
+                        </span>
+                      </div>
 
-                      <div className="mt-auto">
-                        <div className="font-mono-tabular text-lg sm:text-2xl [@media(max-height:500px)]:text-base font-bold tracking-tight leading-none">
+                      <div className="mt-auto min-w-0">
+                        <div className="font-mono-tabular text-lg sm:text-2xl [@media(max-height:540px)]:text-base font-bold tracking-tight leading-none">
                           {chord.symbol}
                         </div>
                         <div
-                          className={`text-[11px] sm:text-xs [@media(max-height:500px)]:text-[10px] font-medium mt-0.5 truncate ${
+                          className={`text-[11px] font-medium mt-0.5 truncate landscape-hide ${
                             isPressed ? 'opacity-85' : 'text-[#475569]'
                           }`}
                         >
@@ -370,47 +374,49 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
       </div>
 
       {/* Ligne du bas : 8 Notes de Mélodie (ou 8 Batterie / 8 Bruitages enregistrés) */}
-      <div className="flex-[1.15] min-h-0 flex flex-col gap-1 [@media(max-height:500px)]:gap-0.5">
-        <div className="flex items-center justify-between px-0.5">
-          <span className="text-[11px] font-bold text-[#334155]">
+      <div className="flex-[1.1] min-h-0 flex flex-col gap-1 [@media(max-height:540px)]:gap-0.5 overflow-hidden">
+        <div className="shrink-0 flex items-center justify-between px-0.5">
+          <span className="text-[11px] [@media(max-height:540px)]:text-[10px] font-bold text-[#334155]">
             {isDrums
               ? `4. Batterie (${melodyKeysText})`
               : isSampler
-                ? `4. Vos 8 bruitages & extraits (${melodyKeysText})`
-                : `4. Mélodie note par note (${melodyKeysText})`}
+                ? `4. Bruitages (${melodyKeysText})`
+                : `4. Mélodie (${melodyKeysText})`}
           </span>
           {isStylo && (
-            <span className="text-[11px] font-semibold text-[#17212E] hidden sm:inline">
+            <span className="text-[10px] font-semibold text-[#17212E] hidden sm:inline landscape-hide">
               Glissez votre doigt sur les touches pour l&apos;effet Stylophone
             </span>
           )}
           {isSampler && (
-            <span className="text-[11px] font-medium text-[#475569] hidden sm:inline">
+            <span className="text-[10px] font-medium text-[#475569] hidden sm:inline landscape-hide">
               Cliquez sur une case vide pour enregistrer au micro ou importer un son
             </span>
           )}
         </div>
 
-        <div className="flex-1 min-h-0 flex items-stretch gap-1.5 sm:gap-2">
+        <div className="flex-1 min-h-0 flex items-stretch gap-1.5 [@media(max-height:540px)]:gap-1 overflow-hidden">
           {!isDrums && !isSampler && (
-            <div className="w-12 sm:w-14 shrink-0 bg-[#E6ECF2] border border-[#BDCAD7] rounded-xl p-1 flex flex-col items-center justify-between">
+            <div className="w-12 [@media(max-height:540px)]:w-10 shrink-0 min-h-0 overflow-hidden bg-[#E6ECF2] border border-[#BDCAD7] rounded-xl [@media(max-height:540px)]:rounded-lg p-1 [@media(max-height:540px)]:p-0.5 flex flex-col items-center justify-between gap-0.5">
               <button
                 type="button"
                 onClick={() => onChangeOctave(1)}
                 disabled={octaveShift >= 1}
                 title="Plus aigu (touche X)"
                 aria-label="Monter d'une octave (plus aigu)"
-                className="w-full flex-1 rounded-lg bg-[#EFF3F7] hover:bg-[#DFE7EF] border border-[#C2CFD9] disabled:opacity-35 flex flex-col items-center justify-center text-[#17212E] transition-colors cursor-pointer disabled:cursor-default"
+                className="w-full flex-1 min-h-0 rounded-md bg-[#EFF3F7] hover:bg-[#DFE7EF] border border-[#C2CFD9] disabled:opacity-35 flex items-center justify-center gap-0.5 text-[#17212E] transition-colors cursor-pointer disabled:cursor-default"
               >
-                <ChevronUp className="w-3.5 h-3.5" />
+                <ChevronUp className="w-3 h-3 shrink-0" />
                 <span className="font-mono-tabular text-[8px] font-bold text-[#475569] leading-none">
                   X
                 </span>
               </button>
-              <div className="py-0.5 text-center">
-                <div className="text-[9px] text-[#475569] font-bold leading-none">Octave</div>
+              <div className="text-center shrink-0">
+                <div className="text-[8px] text-[#475569] font-bold leading-none landscape-hide">
+                  Octave
+                </div>
                 <div
-                  className="font-mono-tabular text-xs font-bold mt-0.5 px-1.5 rounded"
+                  className="font-mono-tabular text-[10px] font-bold px-1.5 rounded leading-tight"
                   style={{ backgroundColor: color, color: contrastText }}
                 >
                   {octaveShift > 0 ? `+${octaveShift}` : octaveShift}
@@ -422,18 +428,18 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                 disabled={octaveShift <= -1}
                 title={`Plus grave (touche ${keyboardLayout === 'qwerty' ? 'Z' : 'W'})`}
                 aria-label="Descendre d'une octave (plus grave)"
-                className="w-full flex-1 rounded-lg bg-[#EFF3F7] hover:bg-[#DFE7EF] border border-[#C2CFD9] disabled:opacity-35 flex flex-col items-center justify-center text-[#17212E] transition-colors cursor-pointer disabled:cursor-default"
+                className="w-full flex-1 min-h-0 rounded-md bg-[#EFF3F7] hover:bg-[#DFE7EF] border border-[#C2CFD9] disabled:opacity-35 flex items-center justify-center gap-0.5 text-[#17212E] transition-colors cursor-pointer disabled:cursor-default"
               >
+                <ChevronDown className="w-3 h-3 shrink-0" />
                 <span className="font-mono-tabular text-[8px] font-bold text-[#475569] leading-none">
                   {keyboardLayout === 'qwerty' ? 'Z' : 'W'}
                 </span>
-                <ChevronDown className="w-3.5 h-3.5" />
               </button>
             </div>
           )}
 
           <div
-            className="flex-1 grid grid-cols-8 gap-1.5 sm:gap-2 touch-none"
+            className="flex-1 min-h-0 grid grid-cols-8 gap-1.5 [@media(max-height:540px)]:gap-1 touch-none overflow-hidden"
             onPointerMove={handleMelodyPointerMove}
             onPointerUp={() => {
               if (lastGlissandoIdx.current !== null) {
@@ -489,7 +495,7 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                                 borderColor: '#BDCAD7',
                               }
                       }
-                      className={`rounded-xl border p-2 flex flex-col justify-between text-left transition-all duration-75 select-none touch-none cursor-pointer shadow-xs ${
+                      className={`min-h-0 overflow-hidden rounded-xl [@media(max-height:540px)]:rounded-lg border p-2 [@media(max-height:540px)]:p-1 flex flex-col justify-between text-left transition-all duration-75 select-none touch-none cursor-pointer shadow-xs ${
                         isPressed ? 'translate-y-0.5' : 'text-[#17212E] hover:brightness-[0.97]'
                       } ${!meta ? 'border-dashed' : ''}`}
                     >
@@ -501,17 +507,17 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                               ? { backgroundColor: color, color: contrastText }
                               : { backgroundColor: '#CBD5E1', color: '#334155' }
                         }
-                        className="font-mono-tabular text-[11px] font-bold px-1.5 py-0.5 rounded-md w-fit"
+                        className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded w-fit"
                       >
                         {keyLegend}
                       </span>
 
-                      <div className="mt-auto">
-                        <div className="text-xs sm:text-sm font-bold leading-tight truncate">
+                      <div className="mt-auto min-w-0">
+                        <div className="text-xs [@media(max-height:540px)]:text-[11px] font-bold leading-tight truncate">
                           {meta ? meta.name : 'Ajouter…'}
                         </div>
                         <div
-                          className={`font-mono-tabular text-[10px] truncate mt-0.5 ${
+                          className={`font-mono-tabular text-[9px] truncate landscape-hide ${
                             isPressed ? 'opacity-85' : 'text-[#475569]'
                           }`}
                         >
@@ -548,7 +554,7 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                                 borderColor: `${color}66`,
                               }
                         }
-                        className={`rounded-xl border p-2 flex flex-col justify-between text-left transition-all duration-75 select-none touch-none cursor-pointer shadow-xs ${
+                        className={`min-h-0 overflow-hidden rounded-xl [@media(max-height:540px)]:rounded-lg border p-2 [@media(max-height:540px)]:p-1 flex flex-col justify-between text-left transition-all duration-75 select-none touch-none cursor-pointer shadow-xs ${
                           isPressed ? 'translate-y-0.5' : 'text-[#17212E] hover:brightness-[0.97]'
                         }`}
                       >
@@ -558,17 +564,17 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                               ? { backgroundColor: pressedBadgeBg, color: contrastText }
                               : { backgroundColor: color, color: contrastText }
                           }
-                          className="font-mono-tabular text-[11px] font-bold px-1.5 py-0.5 rounded-md w-fit"
+                          className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded w-fit"
                         >
                           {keyLegend}
                         </span>
 
-                        <div>
-                          <div className="text-xs sm:text-sm font-bold leading-tight truncate">
+                        <div className="min-w-0">
+                          <div className="text-xs [@media(max-height:540px)]:text-[11px] font-bold leading-tight truncate">
                             {pad.shortName}
                           </div>
                           <div
-                            className={`text-[10px] hidden md:block truncate ${
+                            className={`text-[10px] hidden md:block landscape-hide truncate ${
                               isPressed ? 'opacity-85' : 'text-[#475569]'
                             }`}
                           >
@@ -624,27 +630,36 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                                 borderColor: isRoot ? color : `${color}55`,
                               }
                         }
-                        className={`rounded-xl border p-2 [@media(max-height:500px)]:p-1.5 flex flex-col justify-between text-left transition-all duration-75 select-none touch-none cursor-pointer shadow-xs ${
+                        className={`min-h-0 overflow-hidden rounded-xl [@media(max-height:540px)]:rounded-lg border p-2 [@media(max-height:540px)]:px-1.5 [@media(max-height:540px)]:py-1 flex flex-col justify-between text-left transition-all duration-75 select-none touch-none cursor-pointer shadow-xs ${
                           isPressed ? 'translate-y-0.5' : 'text-[#17212E] hover:brightness-[0.97]'
                         }`}
                       >
-                        <span
-                          style={
-                            isPressed
-                              ? { backgroundColor: pressedBadgeBg, color: contrastText }
-                              : { backgroundColor: color, color: contrastText }
-                          }
-                          className="font-mono-tabular text-[11px] [@media(max-height:500px)]:text-[10px] font-bold px-1.5 py-0.5 [@media(max-height:500px)]:py-0 rounded-md w-fit"
-                        >
-                          {keyLegend}
-                        </span>
+                        <div className="flex items-center justify-between gap-0.5 w-full">
+                          <span
+                            style={
+                              isPressed
+                                ? { backgroundColor: pressedBadgeBg, color: contrastText }
+                                : { backgroundColor: color, color: contrastText }
+                            }
+                            className="font-mono-tabular text-[11px] [@media(max-height:540px)]:text-[10px] font-bold px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded w-fit shrink-0"
+                          >
+                            {keyLegend}
+                          </span>
+                          <span
+                            className={`hidden [@media(max-height:540px)]:inline font-mono-tabular text-[9px] truncate ${
+                              isPressed ? 'opacity-85' : 'text-[#475569]'
+                            }`}
+                          >
+                            {transposed}
+                          </span>
+                        </div>
 
-                        <div className="mt-auto">
-                          <div className="text-sm sm:text-lg [@media(max-height:500px)]:text-sm font-bold leading-none">
+                        <div className="mt-auto min-w-0">
+                          <div className="text-sm sm:text-lg [@media(max-height:540px)]:text-sm font-bold leading-none">
                             {slot.frenchLabel}
                           </div>
                           <div
-                            className={`font-mono-tabular text-[10px] sm:text-[11px] [@media(max-height:500px)]:text-[9px] mt-0.5 ${
+                            className={`font-mono-tabular text-[10px] mt-0.5 landscape-hide ${
                               isPressed ? 'opacity-85' : 'text-[#475569]'
                             }`}
                           >

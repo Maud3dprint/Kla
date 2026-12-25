@@ -1750,7 +1750,7 @@ export default function App() {
   }, [events]);
 
   return (
-    <div className="h-dvh w-screen overflow-hidden bg-[#D8E0E8] text-[#17212E] flex flex-col safe-pad gap-1.5 sm:gap-2 [@media(max-height:500px)]:gap-1">
+    <div className="h-dvh w-screen overflow-hidden bg-[#D8E0E8] text-[#17212E] flex flex-col safe-pad gap-1.5 sm:gap-2 [@media(max-height:540px)]:gap-1">
       {isNarrowPortrait && !portraitDismissed && (
         <div className="shrink-0 bg-[#FEF3C7] border border-[#D97706]/50 rounded-lg px-3 py-1.5 flex items-center justify-between gap-2 text-xs text-[#17212E]">
           <div className="flex items-center gap-2 min-w-0">
