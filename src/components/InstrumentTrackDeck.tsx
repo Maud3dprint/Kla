@@ -74,7 +74,11 @@ export const InstrumentTrackDeck: React.FC<InstrumentTrackDeckProps> = ({
     (echoOn ? 1 : 0) + (chorusOn ? 1 : 0) + (driveOn ? 1 : 0) + (softOn ? 1 : 0);
 
   return (
-    <section aria-label="Choix de l'instrument" className="shrink-0 flex flex-col gap-1 [@media(max-height:540px)]:gap-0.5">
+    <section
+      data-tour-id="instruments-deck"
+      aria-label="Choix de l'instrument"
+      className="shrink-0 flex flex-col gap-1 [@media(max-height:540px)]:gap-0.5"
+    >
       <div className="flex items-center justify-between gap-1.5 px-0.5 flex-nowrap min-w-0">
         <div className="flex items-center gap-1.5 min-w-0 shrink-0">
           <span className="text-[11px] [@media(max-height:540px)]:text-[10px] font-bold text-[#334155] whitespace-nowrap">
@@ -102,7 +106,7 @@ export const InstrumentTrackDeck: React.FC<InstrumentTrackDeckProps> = ({
         </div>
 
         {/* Barre directe de Volume & Effets pour l'instrument sélectionné */}
-        <div className="flex items-center gap-1 min-w-0 overflow-x-auto">
+        <div data-tour-id="instrument-fx-bar" className="flex items-center gap-1 min-w-0 overflow-x-auto">
           {/* Volume direct de l'instrument cliqué (Shift + ↓ / ↑) */}
           <div
             className="flex items-center gap-1 bg-[#EFF3F7] border rounded-md px-1.5 py-0.5 [@media(max-height:540px)]:py-0 shrink-0"

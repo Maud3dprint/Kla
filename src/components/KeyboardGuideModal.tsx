@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { BookOpen, Download, Keyboard, X } from 'lucide-react';
+import { BookOpen, Download, GraduationCap, Keyboard, X } from 'lucide-react';
 import { KeyboardLayout } from '../types/music';
 import { downloadKlaSynthGuide } from '../utils/guideDownload';
 import { getKeyLabel } from '../utils/keyboardMap';
@@ -7,6 +7,7 @@ import { getKeyLabel } from '../utils/keyboardMap';
 interface KeyboardGuideModalProps {
   open: boolean;
   onClose: () => void;
+  onRestartTour: () => void;
   layout: KeyboardLayout;
   onToggleLayout: () => void;
 }
@@ -14,6 +15,7 @@ interface KeyboardGuideModalProps {
 export const KeyboardGuideModal: React.FC<KeyboardGuideModalProps> = ({
   open,
   onClose,
+  onRestartTour,
   layout,
   onToggleLayout,
 }) => {
@@ -25,6 +27,11 @@ export const KeyboardGuideModal: React.FC<KeyboardGuideModalProps> = ({
       if (code === 'Escape' || code === 'Equal') {
         e.preventDefault();
         onClose();
+        return;
+      }
+      if (code === 'KeyT') {
+        e.preventDefault();
+        onRestartTour();
         return;
       }
       if (code === 'KeyD') {
@@ -39,7 +46,7 @@ export const KeyboardGuideModal: React.FC<KeyboardGuideModalProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose, onToggleLayout, open]);
+  }, [onClose, onRestartTour, onToggleLayout, open]);
 
   if (!open) return null;
 
@@ -109,31 +116,45 @@ export const KeyboardGuideModal: React.FC<KeyboardGuideModalProps> = ({
           </div>
         </div>
 
-        {/* Téléchargement du manuel complet */}
+        {/* Tutoriel interactif + Téléchargement du manuel complet */}
         <div className="mt-3 rounded-xl bg-[#E0F2FE] border border-[#0284C7]/60 p-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="flex items-start gap-2.5 min-w-0">
             <BookOpen className="w-5 h-5 text-[#0284C7] shrink-0 mt-0.5" />
             <div className="min-w-0">
               <div className="text-xs sm:text-sm font-bold text-[#0C4A6E]">
-                Guide complet KlaSynth à télécharger
+                Tutoriel interactif &amp; Guide complet KlaSynth
               </div>
               <p className="text-[11px] text-[#1E3A5F] leading-snug mt-0.5">
-                Toutes les touches clavier, Version Ordinateur + Synchro Tél↔PC sans Google, Écran rétro Pocket Story, Mode Pas à pas, Sections A–D, extraire un bruit YouTube, Volume &amp; Effets et 6 morceaux pas à pas.
+                Relancez la visite guidée pas à pas des boutons principaux ou téléchargez le manuel complet (touches clavier naturelles : <strong>Shift</strong> annuler, <strong>Entrée</strong> enregistrer, <strong>Échap</strong> fermer la lecture).
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={downloadKlaSynthGuide}
-            title="Télécharger le guide complet (touche D)"
-            className="shrink-0 w-full sm:w-auto h-9 px-3.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Télécharger le guide</span>
-            <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-white/20 text-white">
-              D
-            </kbd>
-          </button>
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 shrink-0 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={onRestartTour}
+              title="Relancer le tutoriel interactif de démarrage (touche T)"
+              className="flex-1 sm:flex-initial h-9 px-3 rounded-lg bg-[#17212E] hover:bg-[#273447] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <GraduationCap className="w-3.5 h-3.5" />
+              <span>Relancer le tutoriel</span>
+              <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-white/20 text-white">
+                T
+              </kbd>
+            </button>
+            <button
+              type="button"
+              onClick={downloadKlaSynthGuide}
+              title="Télécharger le guide complet (touche D)"
+              className="flex-1 sm:flex-initial h-9 px-3 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Télécharger</span>
+              <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-white/20 text-white">
+                D
+              </kbd>
+            </button>
+          </div>
         </div>
 
         {/* Section 1 : Jeu musical */}
@@ -245,9 +266,9 @@ export const KeyboardGuideModal: React.FC<KeyboardGuideModalProps> = ({
               </div>
               <div className="text-[11px] text-[#1E3A5F]">Sections A–D · A→D · Copier</div>
             </div>
-            <div className="bg-[#EFF3F7] border border-[#C2CFD9] rounded-lg p-2">
-              <div className="font-mono-tabular text-xs font-bold text-[#17212E]">B · ⌫ · Suppr</div>
-              <div className="text-[11px] text-[#475569]">Annuler (+recul) · Piste · Sec</div>
+            <div className="bg-[#FEF2F2] border border-[#EF4444]/40 rounded-lg p-2">
+              <div className="font-mono-tabular text-xs font-bold text-[#17212E]">Shift · B · ⌫ · Suppr</div>
+              <div className="text-[11px] text-[#475569]">Annuler (Shift) · Piste · Sec</div>
             </div>
             <div className="bg-[#EFF3F7] border border-[#C2CFD9] rounded-lg p-2">
               <div className="font-mono-tabular text-xs font-bold text-[#17212E]">← → · L · {kLane}</div>

@@ -158,6 +158,7 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
 
   return (
     <section
+      data-tour-id="keyboard-deck"
       aria-label="Clavier pour jouer les accords et la mélodie"
       className="flex-1 min-h-0 flex flex-col gap-1.5 [@media(max-height:540px)]:gap-1 overflow-hidden"
     >

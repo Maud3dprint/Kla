@@ -143,6 +143,7 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
 
   return (
     <section
+      data-tour-id="sequencer-deck"
       aria-label="Boucle 16 temps et effets sonores"
       className="shrink-0 grid grid-cols-12 gap-1.5 sm:gap-2 [@media(max-height:540px)]:gap-1"
     >
@@ -369,15 +370,15 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
               disabled={!canUndo}
               title={
                 stepRecActive
-                  ? 'Annuler la dernière note et reculer le curseur (touche B ou Ctrl+Z)'
-                  : 'Annuler la dernière action (touche B ou Ctrl+Z)'
+                  ? 'Annuler la dernière note et reculer le curseur : appui rapide sur Shift (ou B / Ctrl+Z)'
+                  : 'Annuler la dernière action : appui rapide sur Shift (ou B / Ctrl+Z)'
               }
               className="flex items-center gap-0.5 h-6 [@media(max-height:540px)]:h-5 px-1.5 rounded bg-[#EFF3F7] hover:bg-[#DFE7EF] disabled:opacity-40 border border-[#BDCAD7] text-[10px] font-medium text-[#17212E] transition-colors cursor-pointer disabled:cursor-default"
             >
               <RotateCcw className="w-3 h-3 [@media(max-height:540px)]:w-2.5 [@media(max-height:540px)]:h-2.5" />
               <span className="hidden lg:inline landscape-hide">Annuler</span>
               <kbd className="font-mono-tabular text-[8px] font-bold px-0.5 rounded bg-[#D8E0E8] text-[#334155]">
-                B
+                Shift
               </kbd>
             </button>
 

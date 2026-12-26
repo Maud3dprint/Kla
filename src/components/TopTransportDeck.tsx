@@ -220,6 +220,8 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
           KlaSynth
         </span>
 
+        {/* Groupe Mode Jouer/MIDI, Gamme, Rythmes (cible tutoriel) */}
+        <div data-tour-id="top-left-tools" className="flex items-center gap-1 shrink-0">
         {/* Sélecteur simple : Clavier / Vue MIDI (touche Tab) */}
         <div
           className="flex items-center bg-[#D2DCE6] p-0.5 rounded-lg border border-[#BDCAD7] shrink-0"
@@ -355,7 +357,10 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
             </div>
           )}
         </div>
+        </div>
 
+        {/* Groupe Studio : WAV, Mixeur, Bruitages (cible tutoriel) */}
+        <div data-tour-id="top-studio-tools" className="flex items-center gap-1 shrink-0">
         {/* Mes morceaux & Export WAV (touche 9) */}
         <button
           type="button"
@@ -402,6 +407,7 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
             {kMinus}
           </kbd>
         </button>
+        </div>
       </div>
 
       {/* Zone Centrale : Écran d'affichage en direct */}
@@ -434,6 +440,7 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
       <div className="flex items-center gap-1 shrink-0">
         <button
           type="button"
+          data-tour-id="btn-lcd"
           onClick={onOpenPocketLcd}
           title="Écran rétro Pocket Operator : votre musique raconte une histoire qui grandit avec vos notes (Shift + L)"
           className="flex items-center gap-0.5 h-8 [@media(max-height:540px)]:h-6 px-1.5 rounded-md bg-[#E1ECD4] hover:bg-[#D1E2BD] border border-[#7C9A6E] text-xs font-bold text-[#1B2518] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
@@ -442,6 +449,7 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
           <span className="text-[10px] font-mono-tabular">LCD</span>
         </button>
 
+        <div data-tour-id="transport-play-rec" className="flex items-center gap-1 shrink-0">
         <button
           type="button"
           onClick={onTogglePlay}
@@ -518,6 +526,7 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
             C
           </kbd>
         </button>
+        </div>
 
         <button
           type="button"
@@ -534,6 +543,7 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
 
         <button
           type="button"
+          data-tour-id="btn-sync"
           onClick={onOpenCloudSync}
           title={
             isCloudConnected

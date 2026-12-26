@@ -57,6 +57,7 @@ import { SequencerFxDeck } from './components/SequencerFxDeck';
 import { PerformanceKeyboardDeck } from './components/PerformanceKeyboardDeck';
 import { MidiEditorView } from './components/MidiEditorView';
 import { KeyboardGuideModal } from './components/KeyboardGuideModal';
+import { OnboardingTour, TOUR_STORAGE_KEY } from './components/OnboardingTour';
 import { InstrumentLibraryModal } from './components/InstrumentLibraryModal';
 import { DEFAULT_TRACK_FX, InstrumentFxModal } from './components/InstrumentFxModal';
 import { MixerModal } from './components/MixerModal';
@@ -242,6 +243,13 @@ export default function App() {
   const [sampleStatus, setSampleStatus] = useState<SampleStatusMap>(audioEngine.getStatus());
   const [pressedCodes, setPressedCodes] = useState<Set<string>>(() => new Set());
   const [guideOpen, setGuideOpen] = useState<boolean>(false);
+  const [tourOpen, setTourOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(TOUR_STORAGE_KEY) !== '1';
+    } catch {
+      return true;
+    }
+  });
   const [mixerOpen, setMixerOpen] = useState<boolean>(false);
   const [instrumentFxOpen, setInstrumentFxOpen] = useState<boolean>(false);
   const [songsModalOpen, setSongsModalOpen] = useState<boolean>(false);
@@ -300,6 +308,7 @@ export default function App() {
     songsModalOpen ||
     sampleStudioOpen ||
     guideOpen ||
+    tourOpen ||
     presetMenuOpen ||
     pocketLcdOpen ||
     cloudSyncOpen;
@@ -353,6 +362,7 @@ export default function App() {
     new Map()
   );
   const pendingReleaseCodesRef = useRef<Set<string>>(new Set());
+  const shiftTapStartedAtRef = useRef<number | null>(null);
 
   eventsRef.current = events;
   mutedRef.current = mutedTracks;
@@ -407,10 +417,26 @@ export default function App() {
     setSongsModalOpen(false);
     setSampleStudioOpen(false);
     setGuideOpen(false);
+    setTourOpen(false);
     setPresetMenuOpen(false);
     setPocketLcdOpen(false);
     setCloudSyncOpen(false);
   }, []);
+
+  const handleCloseTour = useCallback(() => {
+    try {
+      localStorage.setItem(TOUR_STORAGE_KEY, '1');
+    } catch {
+      // ignore storage quota errors
+    }
+    setTourOpen(false);
+  }, []);
+
+  const handleRestartTour = useCallback(() => {
+    closeAllOverlays();
+    setViewMode('play');
+    setTourOpen(true);
+  }, [closeAllOverlays]);
 
   // Preload active 6 favorite instruments + any instruments present in the saved loop + custom IndexedDB samples
   useEffect(() => {
@@ -2582,6 +2608,16 @@ export default function App() {
         target &&
         (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
 
+      // Appui rapide seul sur Shift = Annuler la dernière action (sans gêner Shift + autre touche)
+      if (code === 'ShiftLeft' || code === 'ShiftRight') {
+        if (!e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !anyOverlayOpenRef.current && !isTyping) {
+          shiftTapStartedAtRef.current = performance.now();
+        }
+        return;
+      }
+      // Toute autre touche pressée annule la détection "Shift seul" (c'est une combinaison Shift+X)
+      shiftTapStartedAtRef.current = null;
+
       if ((e.metaKey || e.ctrlKey) && !e.altKey) {
         if (!isTyping && code === 'KeyZ') {
           e.preventDefault();
@@ -3017,6 +3053,21 @@ export default function App() {
 
     const onKeyUp = (e: KeyboardEvent) => {
       const code = e.code;
+      if (code === 'ShiftLeft' || code === 'ShiftRight') {
+        const startedAt = shiftTapStartedAtRef.current;
+        shiftTapStartedAtRef.current = null;
+        if (startedAt !== null && performance.now() - startedAt < 550 && !anyOverlayOpenRef.current) {
+          const target = e.target as HTMLElement | null;
+          const isTyping =
+            target &&
+            (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
+          if (!isTyping) {
+            handleUndo();
+            flashDisplay('Annuler', 'Dernière action annulée (Shift)');
+          }
+        }
+        return;
+      }
       if (code === 'KeyU') {
         handleStutterChange(false);
         return;
@@ -3036,11 +3087,17 @@ export default function App() {
       }
     };
 
+    const onWindowBlur = () => {
+      shiftTapStartedAtRef.current = null;
+    };
+
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onWindowBlur);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onWindowBlur);
     };
   }, [
     closeAllOverlays,
@@ -3518,6 +3575,16 @@ export default function App() {
       <KeyboardGuideModal
         open={guideOpen}
         onClose={() => setGuideOpen(false)}
+        onRestartTour={handleRestartTour}
+        layout={keyboardLayout}
+        onToggleLayout={() =>
+          setKeyboardLayout((prev) => (prev === 'qwerty' ? 'azerty' : 'qwerty'))
+        }
+      />
+
+      <OnboardingTour
+        open={tourOpen}
+        onClose={handleCloseTour}
         layout={keyboardLayout}
         onToggleLayout={() =>
           setKeyboardLayout((prev) => (prev === 'qwerty' ? 'azerty' : 'qwerty'))
