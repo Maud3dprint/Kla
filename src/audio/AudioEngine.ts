@@ -60,6 +60,7 @@ function percentToGain(percent: number): number {
 
 class KlaSynthAudioEngine {
   private graphReady = false;
+  private contextConfigured = false;
 
   // Master signal chain
   private masterBus: Tone.Gain | null = null;
@@ -85,16 +86,18 @@ class KlaSynthAudioEngine {
   private mediaAudioEl: HTMLAudioElement | null = null;
   private audioSinkId = '';
 
-  // Per-instrument independent FX & volume channels
+  // Per-instrument independent FX & volume channels (FX nodes lazily instantiated only when active to avoid PC CPU crackling)
   private trackChannels = new Map<
     InstrumentId,
     {
       input: Tone.Gain;
-      toneFilter: Tone.Filter;
-      drive: Tone.Distortion;
-      chorus: Tone.Chorus;
-      echo: Tone.FeedbackDelay;
       volumeGain: Tone.Gain;
+      fxNodes: {
+        toneFilter: Tone.Filter;
+        drive: Tone.Distortion;
+        chorus: Tone.Chorus;
+        echo: Tone.FeedbackDelay;
+      } | null;
     }
   >();
   private trackVolumeLevels = new Map<InstrumentId, number>();
@@ -378,28 +381,69 @@ class KlaSynthAudioEngine {
     return Math.max(0.14, Math.min(0.65, (60 / Math.max(60, bpm)) * 0.75));
   }
 
+  private hasActiveFx(fx: TrackFxSettings): boolean {
+    return fx.echo > 0 || fx.chorus > 0 || fx.drive > 0 || fx.tone < 99;
+  }
+
   private applyChannelFx(
     channel: {
-      toneFilter: Tone.Filter;
-      drive: Tone.Distortion;
-      chorus: Tone.Chorus;
-      echo: Tone.FeedbackDelay;
+      input: Tone.Gain;
+      volumeGain: Tone.Gain;
+      fxNodes: {
+        toneFilter: Tone.Filter;
+        drive: Tone.Distortion;
+        chorus: Tone.Chorus;
+        echo: Tone.FeedbackDelay;
+      } | null;
     },
     fx: TrackFxSettings
   ): void {
+    if (!channel.fxNodes) {
+      if (!this.hasActiveFx(fx)) return;
+      const toneFilter = new Tone.Filter({
+        type: 'lowpass',
+        frequency: 18000,
+        Q: 0.9,
+        rolloff: -12,
+      });
+      const drive = new Tone.Distortion({
+        distortion: 0.48,
+        oversample: 'none',
+        wet: 0,
+      });
+      const chorus = new Tone.Chorus({
+        frequency: 2.2,
+        delayTime: 3.5,
+        depth: 0.6,
+        wet: 0,
+      }).start();
+      const echo = new Tone.FeedbackDelay({
+        delayTime: this.computeEchoDelaySec(this.currentBpm),
+        feedback: 0.34,
+        wet: 0,
+      });
+      try {
+        channel.input.disconnect(channel.volumeGain);
+      } catch {
+        // Ignore if already disconnected
+      }
+      channel.input.chain(toneFilter, drive, chorus, echo, channel.volumeGain);
+      channel.fxNodes = { toneFilter, drive, chorus, echo };
+    }
+
     const toneNorm = Math.max(0, Math.min(1, fx.tone / 100));
     const freq = 420 * Math.pow(18000 / 420, toneNorm);
-    channel.toneFilter.frequency.rampTo(freq, 0.05);
+    channel.fxNodes.toneFilter.frequency.rampTo(freq, 0.05);
 
     const driveNorm = Math.max(0, Math.min(1, fx.drive / 100));
-    channel.drive.wet.rampTo(driveNorm * 0.72, 0.05);
+    channel.fxNodes.drive.wet.rampTo(driveNorm * 0.72, 0.05);
 
     const chorusNorm = Math.max(0, Math.min(1, fx.chorus / 100));
-    channel.chorus.wet.rampTo(chorusNorm * 0.65, 0.05);
+    channel.fxNodes.chorus.wet.rampTo(chorusNorm * 0.65, 0.05);
 
     const echoNorm = Math.max(0, Math.min(1, fx.echo / 100));
-    channel.echo.wet.rampTo(echoNorm * 0.52, 0.05);
-    channel.echo.feedback.rampTo(0.2 + echoNorm * 0.34, 0.05);
+    channel.fxNodes.echo.wet.rampTo(echoNorm * 0.52, 0.05);
+    channel.fxNodes.echo.feedback.rampTo(0.2 + echoNorm * 0.34, 0.05);
   }
 
   private getTrackGain(id: InstrumentId): Tone.Gain {
@@ -416,36 +460,14 @@ class KlaSynthAudioEngine {
     };
 
     const input = new Tone.Gain(1);
-    const toneFilter = new Tone.Filter({
-      type: 'lowpass',
-      frequency: 18000,
-      Q: 0.9,
-      rolloff: -12,
-    });
-    const drive = new Tone.Distortion({
-      distortion: 0.48,
-      oversample: 'none',
-      wet: 0,
-    });
-    const chorus = new Tone.Chorus({
-      frequency: 2.2,
-      delayTime: 3.5,
-      depth: 0.6,
-      wet: 0,
-    }).start();
-    const echo = new Tone.FeedbackDelay({
-      delayTime: this.computeEchoDelaySec(this.currentBpm),
-      feedback: 0.34,
-      wet: 0,
-    });
     const volumeGain = new Tone.Gain(percentToGain(initialPercent));
 
-    input.chain(toneFilter, drive, chorus, echo, volumeGain);
+    input.connect(volumeGain);
     if (this.masterBus) {
       volumeGain.connect(this.masterBus);
     }
 
-    const channel = { input, toneFilter, drive, chorus, echo, volumeGain };
+    const channel = { input, volumeGain, fxNodes: null };
     this.applyChannelFx(channel, initialFx);
     this.trackChannels.set(id, channel);
     return input;
@@ -478,7 +500,20 @@ class KlaSynthAudioEngine {
     if (this.graphReady) return;
     this.graphReady = true;
 
-    this.masterBus = new Tone.Gain(0.95);
+    // On desktop PCs (Windows/Mac/Linux), use a smooth 'playback' audio buffer to prevent WASAPI crackling/underruns
+    if (!this.contextConfigured && typeof navigator !== 'undefined') {
+      this.contextConfigured = true;
+      const isDesktop = !/android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent);
+      if (isDesktop) {
+        try {
+          Tone.setContext(new Tone.Context({ latencyHint: 'playback', lookAhead: 0.04 }), true);
+        } catch {
+          // Fallback to default context
+        }
+      }
+    }
+
+    this.masterBus = new Tone.Gain(1.55);
     this.masterFilter = new Tone.Filter({
       type: 'lowpass',
       frequency: 18000,
@@ -500,11 +535,11 @@ class KlaSynthAudioEngine {
     });
 
     this.masterReverb = new Tone.Reverb({
-      decay: 2.6,
+      decay: 2.4,
       preDelay: 0.018,
-      wet: 0.28,
+      wet: 0.25,
     });
-    this.masterLimiter = new Tone.Limiter(-1.5);
+    this.masterLimiter = new Tone.Limiter(-0.8);
     this.waveform = new Tone.Waveform(64);
 
     this.masterBus.chain(
@@ -524,7 +559,7 @@ class KlaSynthAudioEngine {
       octaves: 2,
       envelope: { attack: 0.001, decay: 0.045, sustain: 0, release: 0.02 },
     }).connect(this.metroBus);
-    this.metroSynth.volume.value = -10;
+    this.metroSynth.volume.value = -8;
 
     this.applyOutputRouting();
 
@@ -549,13 +584,13 @@ class KlaSynthAudioEngine {
       },
       portamento: 0.055,
     }).connect(this.styloVibrato);
-    this.styloMono.volume.value = -8;
+    this.styloMono.volume.value = -4;
 
     this.styloPoly = new Tone.PolySynth(Tone.Synth, {
       oscillator: { type: 'sawtooth' },
       envelope: { attack: 0.003, decay: 0.004, sustain: 0.92, release: 0.012 },
     }).connect(this.styloVibrato);
-    this.styloPoly.volume.value = -13;
+    this.styloPoly.volume.value = -8;
 
     // Instant fallbacks while any remote sample pack is downloading
     this.fallbackPluck = new Tone.PolySynth(Tone.FMSynth, {
@@ -564,7 +599,7 @@ class KlaSynthAudioEngine {
       oscillator: { type: 'triangle' },
       envelope: { attack: 0.006, decay: 0.7, sustain: 0.16, release: 0.2 },
     }).connect(this.masterBus);
-    this.fallbackPluck.volume.value = -10;
+    this.fallbackPluck.volume.value = -4;
 
     this.fallbackSustain = new Tone.PolySynth(Tone.Synth, {
       oscillator: { type: 'sawtooth' },
@@ -572,7 +607,7 @@ class KlaSynthAudioEngine {
     });
     const fbLp = new Tone.Filter({ type: 'lowpass', frequency: 1900 }).connect(this.masterBus);
     this.fallbackSustain.connect(fbLp);
-    this.fallbackSustain.volume.value = -14;
+    this.fallbackSustain.volume.value = -7;
 
     const drumTrackGain = this.getTrackGain('drums');
     const drumBus = new Tone.Gain(1.1).connect(drumTrackGain);
@@ -1407,7 +1442,9 @@ class KlaSynthAudioEngine {
     Tone.getTransport().bpm.rampTo(bpm, 0.05);
     const echoSec = this.computeEchoDelaySec(bpm);
     this.trackChannels.forEach((channel) => {
-      channel.echo.delayTime.rampTo(echoSec, 0.08);
+      if (channel.fxNodes) {
+        channel.fxNodes.echo.delayTime.rampTo(echoSec, 0.08);
+      }
     });
   }
 
