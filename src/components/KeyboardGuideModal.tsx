@@ -1,7 +1,8 @@
 import React, { useEffect } from 'react';
-import { BookOpen, Download, GraduationCap, Keyboard, X } from 'lucide-react';
+import { BookOpen, Download, GraduationCap, Keyboard, Music2, X } from 'lucide-react';
 import { KeyboardLayout } from '../types/music';
 import { downloadKlaSynthGuide } from '../utils/guideDownload';
+import { downloadKlaSynthTutorials } from '../utils/tutorialsBookletDownload';
 import { getKeyLabel } from '../utils/keyboardMap';
 
 interface KeyboardGuideModalProps {
@@ -37,6 +38,11 @@ export const KeyboardGuideModal: React.FC<KeyboardGuideModalProps> = ({
       if (code === 'KeyD') {
         e.preventDefault();
         downloadKlaSynthGuide();
+        return;
+      }
+      if (code === 'KeyM' || e.key.toLowerCase() === 'm') {
+        e.preventDefault();
+        downloadKlaSynthTutorials();
         return;
       }
       if (code === 'KeyK' || code === 'Backquote') {
@@ -149,12 +155,39 @@ export const KeyboardGuideModal: React.FC<KeyboardGuideModalProps> = ({
               className="flex-1 sm:flex-initial h-9 px-3 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>Télécharger</span>
+              <span>Guide</span>
               <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-white/20 text-white">
                 D
               </kbd>
             </button>
           </div>
+        </div>
+
+        {/* Cahier de 5 Tutos progressifs + Grand Medley Remix */}
+        <div className="mt-2.5 rounded-xl bg-[#FDF2F8] border border-[#EC4899]/50 p-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <Music2 className="w-5 h-5 text-[#DB2777] shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <div className="text-xs sm:text-sm font-bold text-[#831843]">
+                Cahier de 5 Tutos progressifs &amp; Grand Medley Remix
+              </div>
+              <p className="text-[11px] text-[#9D174D] leading-snug mt-0.5">
+                Du niveau 1 facile (<em>Hymne à la Joie</em>) au niveau 5 maître (<strong>Medley Mistral Gagnant × Sweet Dreams × La Bonne du Curé</strong>) avec cases à cocher, grilles de batterie et bascule AZERTY/QWERTY.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={downloadKlaSynthTutorials}
+            title="Télécharger le cahier des 5 tutos et du medley (touche M)"
+            className="w-full sm:w-auto h-9 px-3.5 rounded-lg bg-[#DB2777] hover:bg-[#BE185D] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Télécharger les 5 Tutos</span>
+            <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-white/20 text-white">
+              M
+            </kbd>
+          </button>
         </div>
 
         {/* Section 1 : Jeu musical */}
