@@ -58,6 +58,7 @@ const KEY_LEGENDS: Record<string, KeyLegendPair> = {
   Semicolon: { qwerty: ';', azerty: 'M' },
   Quote: { qwerty: "'", azerty: 'ù' },
   Slash: { qwerty: '/', azerty: '!' },
+  Backslash: { qwerty: '\\', azerty: '*' },
   ArrowLeft: { qwerty: '←', azerty: '←' },
   ArrowRight: { qwerty: '→', azerty: '→' },
   ArrowUp: { qwerty: '↑', azerty: '↑' },

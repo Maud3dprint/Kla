@@ -181,7 +181,7 @@ export function buildKlaSynthGuideHtml(): string {
     <header class="hero">
       <div>
         <h1>Guide Complet KlaSynth</h1>
-        <p>Manuel simple en français : chaque bouton expliqué, Volume &amp; Effets par instrument, Techno Boum-Boum, Studio Micro pro et 6 morceaux faciles.</p>
+        <p>Manuel simple en français : Version Ordinateur &amp; Synchro Téléphone↔PC (sans Google), Écran rétro Pocket Operator Story, Mode Pas à pas, Sections A–D, extraire un bruit YouTube, Volume &amp; Effets par instrument et 6 morceaux faciles.</p>
       </div>
       <button class="print-btn" onclick="window.print()">Imprimer / Enregistrer en PDF</button>
     </header>
@@ -202,12 +202,12 @@ export function buildKlaSynthGuideHtml(): string {
           6 boutons colorés pour changer d'instrument (parmi <strong>30 vrais sons</strong> dont <strong>Techno Boum-Boum</strong>), plus une barre directe pour baisser/monter le <strong>Volume</strong> de l'instrument choisi et activer ses <strong>Effets</strong> (Écho, Chœur, Rock, Doux, FX).
         </div>
         <div class="box">
-          <div class="box-title">Étage 3 · Boucle 16 temps &amp; Effets généraux</div>
-          La grille de 16 cases qui tourne en rythme (4 groupes de 4 temps + bouton <strong>4× Boum</strong> en Techno) + les réglages globaux de Vitesse (BPM), Réverbe, Filtre et les 2 effets en direct.
+          <div class="box-title">Étage 3 · Mode Pas à pas, Sections A–D, Boucle 16 temps &amp; Effets</div>
+          Enregistrez doucement <strong>sans défilement</strong> en <strong>Mode Pas à pas</strong> (¼t, ½t, 1t, 2t, 4t + Silence + Annuler), enchaînez jusqu'à <strong>4 sections (64 temps)</strong>, posez <strong>4× Boum</strong> en Techno et réglez BPM, Réverbe, Filtre et effets en direct.
         </div>
         <div class="box">
           <div class="box-title">Étage 4 · Votre clavier musical</div>
-          Ligne du haut : 6 accords complets en 1 touche (+ Arpégiateur). Ligne du bas : 8 notes de mélodie à <strong>durée exacte</strong> (appui court = note courte, appui long = note tenue), ou 8 sons Batterie / Techno Boum-Boum / Bruitages.
+          Ligne du haut : 6 accords complets en 1 touche (+ Arpégiateur). Ligne du bas : 8 notes de mélodie à <strong>durée exacte</strong> (appui bref = note très brève, même sur le Stylophone ; appui long = note tenue), ou 8 sons Batterie / Techno Boum-Boum / Bruitages.
         </div>
       </div>
     </section>
@@ -224,15 +224,18 @@ export function buildKlaSynthGuideHtml(): string {
         <tbody>
           <tr><td><strong>Jouer / MIDI</strong></td><td><kbd>Tab</kbd></td><td>Bascule entre le <strong>clavier en direct</strong> et le <strong>Mode MIDI</strong> pour voir toutes vos notes et les corriger facilement.</td></tr>
           <tr><td><strong>Gamme</strong></td><td><kbd>[</kbd> / <kbd>]</kbd> (AZERTY : <kbd>^</kbd> / <kbd>$</kbd>)</td><td>Change l'ambiance émotionnelle (La Mineur = mélancolique, Do Majeur = joyeux, Ré Mineur = cinéma…). Toutes les touches se réaccordent automatiquement.</td></tr>
-          <tr><td><strong>Rythmes</strong></td><td><kbd>8</kbd> puis <kbd>↑</kbd><kbd>↓</kbd> + <kbd>Entrée</kbd></td><td>Charge immédiatement un exemple complet tout prêt (Lo-Fi, Ukulélé, Cinéma, Kalimba, Électro, <strong>Techno Boum-Boum Club 4/4</strong>) pour jouer par-dessus.</td></tr>
-          <tr><td><strong>Morceaux · WAV</strong></td><td><kbd>9</kbd> (<kbd>S</kbd> sauver, <kbd>R</kbd> renommer, <kbd>N</kbd> nouveau, <kbd>W</kbd> WAV)</td><td>Enregistre plusieurs morceaux sur votre téléphone (avec leurs volumes et effets par instrument), en ouvre un ancien (<kbd>↑</kbd><kbd>↓</kbd> + <kbd>Entrée</kbd>), crée un morceau vide ou <strong>télécharge votre boucle en audio .WAV</strong>.</td></tr>
+          <tr><td><strong>Rythmes</strong></td><td><kbd>8</kbd> puis <kbd>↑</kbd><kbd>↓</kbd> + <kbd>Entrée</kbd></td><td>Charge immédiatement un exemple complet tout prêt (Lo-Fi, Ukulélé, Cinéma, Kalimba, Électro, <strong>Techno Boum-Boum Club A+B</strong> sur 2 sections enchaînées) pour jouer par-dessus.</td></tr>
+          <tr><td><strong>Morceaux · WAV</strong></td><td><kbd>9</kbd> (<kbd>S</kbd> sauver, <kbd>R</kbd> renommer, <kbd>N</kbd> nouveau, <kbd>1/2/4/8</kbd> durée, <kbd>W</kbd> WAV)</td><td>Enregistre plusieurs morceaux sur votre téléphone (avec leurs sections A–D, volumes et effets), en ouvre un ancien (<kbd>↑</kbd><kbd>↓</kbd> + <kbd>Entrée</kbd>) ou <strong>télécharge tout votre morceau en .WAV</strong> sur <strong>1×, 2×, 4× ou 8× tours complets</strong> (durée exacte affichée).</td></tr>
           <tr><td><strong>Mixeur</strong></td><td><kbd>0</kbd> (<kbd>↑</kbd><kbd>↓</kbd> piste, <kbd>←</kbd><kbd>→</kbd> volume, <kbd>Espace</kbd> muet, <kbd>R</kbd> 80%)</td><td>Règle le volume indépendant (de 0 % à 100 %) de tous vos instruments sur un seul écran.</td></tr>
-          <tr><td><strong>Studio Micro &amp; Bruitages</strong></td><td><kbd>-</kbd> (AZERTY <kbd>)</kbd>) · <kbd>1</kbd>–<kbd>8</kbd> + <kbd>Entrée</kbd> micro</td><td>Enregistre votre voix ou vos sons en <strong>qualité studio</strong> (nettoyage automatique des silences + normalisation du niveau) ou importe un fichier audio (<kbd>I</kbd>). Chaque son enregistré possède son propre curseur de <strong>Volume (10–150 %)</strong>, sa <strong>Hauteur (0.5× à 1.8×)</strong> et <strong>7 effets instantanés</strong> : <em>Normal, Écho, Robot, Radio, Grave, Aigu, Inversé</em>.</td></tr>
+          <tr><td><strong>Studio Micro, Vidéo &amp; Découpeur</strong></td><td><kbd>-</kbd> (AZERTY <kbd>)</kbd>) · <kbd>1</kbd>–<kbd>8</kbd> + <kbd>Entrée</kbd> micro · <kbd>I</kbd> Vidéo/Audio</td><td>Enregistre au micro en <strong>qualité studio</strong> ou <strong>extrait directement le son d'une vidéo / capture d'écran (MP4, WebM, MP3, WAV)</strong> grâce au <strong>Découpeur visuel (Début / Fin)</strong> ! Chaque extrait possède son <strong>Volume (10–150 %)</strong>, sa <strong>Hauteur</strong>, un bouton <strong>✂️ Découper</strong> et <strong>7 effets</strong> : <em>Normal, Écho, Robot, Radio, Grave, Aigu, Inversé</em>.</td></tr>
           <tr><td><strong>Écran central</strong></td><td><kbd>Échap</kbd> (Tout arrêter)</td><td>Affiche en direct l'accord, la note ou le réglage modifié au clavier, ainsi que l'onde sonore. <kbd>Échap</kbd> ferme tout menu ou arrête tout proprement.</td></tr>
-          <tr><td><strong>Lecture / Pause</strong></td><td><kbd>Espace</kbd></td><td>Lance ou arrête la boucle de 16 temps.</td></tr>
+          <tr><td><strong>Écran rétro Pocket Story (LCD)</strong></td><td>Bouton <strong>LCD</strong> ou <kbd>Shift</kbd> + <kbd>L</kbd></td><td>S'ouvre automatiquement à la lecture (option <strong>Auto lecture</strong> désactivable) : votre musique raconte <strong>sa propre histoire animée rétro</strong> (toujours la même pour la même musique !) qui <strong>grandit et change selon vos notes, instruments et sections A→D</strong> (décors, amis, véhicules, OVNI, Boss Boombox, bulles BD sur vos bruitages, feu d'artifice final). Contrôles : <kbd>←</kbd><kbd>→</kbd> changer de héros, <kbd>R</kbd> héros auto, <kbd>Espace</kbd> <strong>Arrêter</strong> à tout moment, <kbd>Échap</kbd> revenir au synthé sans couper le son.</td></tr>
+          <tr><td><strong>Lecture / Pause</strong></td><td><kbd>Espace</kbd></td><td>Lance ou arrête la boucle (et déroule automatiquement l'histoire rétro LCD de votre musique).</td></tr>
           <tr><td><strong>Enregistrer (Rec)</strong></td><td><kbd>Entrée</kbd></td><td>Quand c'est rouge, tout ce que vous jouez s'ajoute automatiquement dans la boucle qui tourne, en respectant la <strong>durée réelle</strong> de chaque appui.</td></tr>
           <tr><td><strong>Métronome</strong></td><td><kbd>C</kbd></td><td>Active un petit clic régulier sur les 4 temps pour vous aider à rester bien calé en rythme (jamais enregistré dans l'export WAV).</td></tr>
           <tr><td><strong>QWERTY / AZERTY</strong></td><td><kbd>&#96;</kbd> / <kbd>²</kbd></td><td>Adapte l'affichage des lettres à l'écran selon votre clavier physique.</td></tr>
+          <tr><td><strong>Sync PC ↔ Téléphone</strong></td><td>Bouton <strong>Sync</strong> ou <kbd>Shift</kbd> + <kbd>S</kbd></td><td>Relie votre ordinateur et votre téléphone avec un simple compte <strong>E-mail + Mot de passe</strong> (sans connexion Google) pour retrouver vos morceaux et votre session en cours partout, ou transfère un projet par fichier <strong>.klasynth</strong> même hors ligne.</td></tr>
+          <tr><td><strong>Studio PC &amp; Appli PC</strong></td><td>Boutons <strong>Studio</strong> / <strong>Appli PC</strong></td><td>Sur grand écran d'ordinateur, affiche le panneau latéral direct (Mixeur 6 pistes + Morceaux + Sync) et permet d'installer KlaSynth sur votre bureau Windows / Mac / Linux.</td></tr>
           <tr><td><strong>Aide &amp; Carte des touches</strong></td><td><kbd>=</kbd> (<kbd>D</kbd> télécharger le guide)</td><td>Ouvre la carte complète des touches et permet de télécharger ce manuel mis à jour.</td></tr>
         </tbody>
       </table>
@@ -253,16 +256,22 @@ export function buildKlaSynthGuideHtml(): string {
         </tbody>
       </table>
 
-      <h3>Étage 3 — Boucle 16 temps &amp; Effets sonores globaux</h3>
+      <h3>Étage 3 — Mode Pas à pas (sans défilement), Sections A–D &amp; Effets globaux</h3>
       <table>
         <thead>
           <tr><th>Élément</th><th>Raccourci</th><th>À quoi ça sert</th></tr>
         </thead>
         <tbody>
-          <tr><td><strong>16 cases (4 × 4)</strong></td><td><kbd>←</kbd> <kbd>→</kbd> (curseur) + <kbd>L</kbd> (cocher/retirer) · <kbd>M</kbd> piste</td><td>Représentent 1 mesure de 4 temps découpée en 16 pas. Déplacez le curseur avec <kbd>←</kbd><kbd>→</kbd> et appuyez sur <kbd>L</kbd> pour ajouter ou retirer un son (ou cliquez).</td></tr>
-          <tr><td><strong>Bouton 4× Boum (Techno)</strong></td><td>Visible sur <strong>Techno Boum-Boum</strong></td><td>Pose automatiquement les 4 gros coups de basse techno sur les temps <strong>1, 5, 9, 13</strong> en un seul clic (format club 4/4).</td></tr>
+          <tr><td><strong>Mode Pas à pas (sans défilement)</strong></td><td><kbd>Shift</kbd> + <kbd>Entrée</kbd> (bouton <strong>Pas à pas</strong>)</td><td>Arrête le défilement pour composer tranquillement à votre rythme ! Chaque note ou accord joué au piano (ou sur n'importe quel instrument) remplit la case surlignée en orange et avance automatiquement le curseur selon la durée choisie.</td></tr>
+          <tr><td><strong>Durées Pas à pas : ¼t · ½t · 1t · 2t · 4t</strong></td><td><kbd>Shift</kbd> + <kbd>M</kbd></td><td>Choisissez la longueur de chaque note avant de la jouer : <strong>¼t</strong> (1 case), <strong>½t</strong> (demi-temps = 2 cases), <strong>1t</strong> (1 temps = 4 cases), <strong>2t</strong> (2 temps = 8 cases) ou <strong>4t</strong> (4 temps = 16 cases). Les cases couvertes s'affichent en aperçu pointillé !</td></tr>
+          <tr><td><strong>Silence (Pause) &amp; Retour arrière</strong></td><td><kbd>Shift</kbd> + <kbd>Espace</kbd> (Silence) · <kbd>B</kbd> (Annuler)</td><td><strong>Silence</strong> laisse des cases vides pour faire respirer la mélodie. Si vous ratez une note, appuyez sur <strong>Annuler (<kbd>B</kbd>)</strong> : la note fausse est effacée <em>et le curseur recule automatiquement sur cette case</em> pour la rejouer ! Vous pouvez aussi cliquer sur n'importe quelle case 1–16 (ou <kbd>←</kbd><kbd>→</kbd>) pour corriger un endroit précis.</td></tr>
+          <tr><td><strong>Sections A · B · C · D</strong></td><td><kbd>Shift</kbd> + <kbd>←</kbd> / <kbd>→</kbd></td><td>Créez jusqu'à <strong>4 parties de 16 temps (64 temps au total)</strong> pour construire un vrai morceau évolutif (en mode Pas à pas, quand la section A est pleine, le curseur passe automatiquement en B, C puis D !).</td></tr>
+          <tr><td><strong>Enchaîner A→D / Seule</strong></td><td><kbd>\\</kbd> (AZERTY : <kbd>*</kbd>)</td><td>En mode <strong>A→D</strong>, KlaSynth enchaîne automatiquement toutes les sections remplies à la suite. En mode <strong>Seule</strong>, il boucle uniquement sur la section choisie pour la travailler tranquillement.</td></tr>
+          <tr><td><strong>Copier → section suivante</strong></td><td><kbd>Shift</kbd> + <kbd>C</kbd> (bouton <strong>→B / →C / →D</strong>)</td><td>Duplique toute la section actuelle dans la suivante, bascule dessus et active automatiquement l'enchaînement <strong>A→D</strong> : idéal pour garder votre batterie/basse et juste varier la mélodie !</td></tr>
+          <tr><td><strong>16 cases (4 × 4)</strong></td><td><kbd>←</kbd> <kbd>→</kbd> (curseur) + <kbd>L</kbd> (cocher/retirer) · <kbd>M</kbd> piste</td><td>Représentent les 16 pas de la section affichée. Déplacez le curseur avec <kbd>←</kbd><kbd>→</kbd> et appuyez sur <kbd>L</kbd> pour ajouter ou retirer un son (ou cliquez).</td></tr>
+          <tr><td><strong>Bouton 4× Boum (Techno)</strong></td><td>Visible sur <strong>Techno Boum-Boum</strong></td><td>Pose automatiquement les 4 gros coups de basse techno sur les temps <strong>1, 5, 9, 13</strong> de la section active en un seul clic.</td></tr>
           <tr><td><strong>Annuler</strong></td><td><kbd>B</kbd> (ou <kbd>Ctrl+Z</kbd>)</td><td>Revient en arrière si vous avez fait une erreur (jusqu'à 25 retours en arrière).</td></tr>
-          <tr><td><strong>Effacer piste / Tout effacer</strong></td><td><kbd>Retour ⌫</kbd> · <kbd>Suppr</kbd> (ou <kbd>Shift+⌫</kbd>)</td><td>Vide uniquement l'instrument en cours (<kbd>⌫</kbd>), ou vide toute la boucle (<kbd>Suppr</kbd>).</td></tr>
+          <tr><td><strong>Effacer piste / Section</strong></td><td><kbd>Retour ⌫</kbd> · <kbd>Suppr</kbd> (ou <kbd>Shift+⌫</kbd>)</td><td>Vide uniquement l'instrument en cours dans la section active (<kbd>⌫</kbd>), ou vide la section active (<kbd>Suppr</kbd>) sans effacer vos autres sections.</td></tr>
           <tr><td><strong>Vitesse (BPM)</strong></td><td><kbd>↓</kbd> / <kbd>↑</kbd></td><td>Règle la vitesse du morceau (de 60 = très lent à 165 = très rapide).</td></tr>
           <tr><td><strong>Réverbe</strong></td><td><kbd>,</kbd> / <kbd>.</kbd> (AZERTY : <kbd>;</kbd> / <kbd>:</kbd>)</td><td>Ajoute un écho naturel de salle de concert (donne de la chaleur aux vrais instruments).</td></tr>
           <tr><td><strong>Filtre</strong></td><td><kbd>;</kbd> / <kbd>'</kbd> (AZERTY : <kbd>M</kbd> / <kbd>ù</kbd>)</td><td>À 100 % le son est brillant et clair ; en baissant vers 40–60 %, le son devient doux, rond et feutré (effet Lo-Fi).</td></tr>
@@ -284,11 +293,12 @@ export function buildKlaSynthGuideHtml(): string {
         </tbody>
       </table>
 
-      <h3>Mode MIDI (touche <kbd>Tab</kbd> — tout modifier au clavier)</h3>
+      <h3>Mode MIDI (touche <kbd>Tab</kbd> — tout modifier au clavier, section par section)</h3>
       <ul>
+        <li><strong>Choisir ou copier une section :</strong> sélectionnez <strong>A / B / C / D</strong> en haut de la grille MIDI, cliquez <strong>→B/C/D</strong> (ou <kbd>Shift+C</kbd>) pour dupliquer une section, et activez <strong>A→D</strong> (touche <kbd>\\</kbd> / <kbd>*</kbd>) pour écouter l'enchaînement complet.</li>
         <li><strong>Changer de vue :</strong> appuyez sur <kbd>V</kbd> pour basculer entre <strong>Toutes les pistes</strong> (tous les instruments superposés) et <strong>Grille des notes</strong> (piano roll de l'instrument actif).</li>
         <li><strong>Naviguer et ajouter :</strong> utilisez <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> pour déplacer le curseur sur la grille, puis <kbd>A</kbd> (AZERTY : <kbd>Q</kbd>) pour ajouter ou choisir une note.</li>
-        <li><strong>Retoucher la note sélectionnée :</strong> <kbd>J</kbd> / <kbd>L</kbd> (ou <kbd>Shift+←→</kbd>) déplace plus tôt / plus tard · <kbd>K</kbd> / <kbd>I</kbd> (ou <kbd>Shift+↓↑</kbd>) descend / monte la note · <kbd>D</kbd> change la durée · <kbd>F</kbd> écoute · <kbd>G</kbd> copie · <kbd>Suppr</kbd> ou <kbd>⌫</kbd> supprime · <kbd>B</kbd> annule.</li>
+        <li><strong>Retoucher la note sélectionnée :</strong> <kbd>J</kbd> / <kbd>L</kbd> (ou <kbd>Shift+←→</kbd>) déplace plus tôt / plus tard · <kbd>K</kbd> / <kbd>I</kbd> (ou <kbd>Shift+↓↑</kbd>) descend / monte la note · <kbd>D</kbd> change la durée (de <strong>Très brève</strong> à <strong>Très longue</strong>) · <kbd>F</kbd> écoute · <kbd>G</kbd> copie · <kbd>Suppr</kbd> ou <kbd>⌫</kbd> supprime · <kbd>B</kbd> annule.</li>
       </ul>
     </section>
 
@@ -331,18 +341,41 @@ export function buildKlaSynthGuideHtml(): string {
           </ul>
         </li>
         <li>
-          <strong>Réussissez des enregistrements micro nets et créatifs :</strong>
+          <strong>Récupérez un bruit d'une vidéo YouTube sur le même téléphone Android (en 3 étapes) :</strong>
           <ul>
-            <li>Parlez ou tapez à <strong>15–20 cm du micro</strong> : KlaSynth supprime automatiquement le silence au début et à la fin, puis normalise le volume.</li>
-            <li>Ajustez ensuite chaque extrait directement dans le <strong>Studio Micro</strong> : montez ou baissez son <strong>Volume</strong> (jusqu'à 150 %), changez sa <strong>Hauteur</strong> (voix grave ou cartoon) et appliquez un effet (<strong>Écho</strong> pour la voix, <strong>Robot</strong> ou <strong>Radio</strong> pour l'électro, <strong>Inversé</strong> pour un effet surprise avant un refrain).</li>
+            <li><strong>Étape 1 :</strong> Balayez le haut de votre téléphone et lancez l'<strong>Enregistreur d'écran</strong> intégré d'Android en sélectionnant <strong>« Son multimédia »</strong> (son interne du téléphone, sans bruit ambiant).</li>
+            <li><strong>Étape 2 :</strong> Lancez le passage de la vidéo YouTube qui contient le bruit que vous aimez (quelques secondes suffisent), puis stoppez l'enregistrement d'écran.</li>
+            <li><strong>Étape 3 :</strong> Ouvrez <strong>Studio Micro (<kbd>-</kbd>)</strong> dans KlaSynth → cliquez <strong>« Vidéo/Audio »</strong> → choisissez cette vidéo dans votre Galerie : le <strong>Découpeur visuel</strong> s'ouvre automatiquement ! Réglez les curseurs <strong>Début</strong> et <strong>Fin</strong>, cliquez <strong>Écouter l'extrait</strong> pour vérifier, puis <strong>Valider &amp; Enregistrer</strong>. Vous pouvez ensuite régler son Volume, sa Hauteur et lui ajouter des effets (Écho, Robot, Radio, Inversé…).</li>
           </ul>
         </li>
         <li>
-          <strong>Jouez avec la durée exacte des notes :</strong>
+          <strong>Réussissez aussi vos enregistrements micro nets et créatifs :</strong>
           <ul>
-            <li>Sur <strong>tous les instruments</strong> (y compris le <strong>Stylophone</strong>, le <strong>Violon</strong>, le <strong>Piano</strong> et les <strong>Synthés</strong>), la note dure <em>exactement</em> le temps de votre appui : tapez brièvement pour un rythme sec et piqué, ou restez appuyé pour une belle note tenue.</li>
+            <li>Parlez ou tapez à <strong>15–20 cm du micro</strong> : KlaSynth supprime automatiquement le silence au début et à la fin, normalise le volume et vous pouvez même retoucher la coupe avec le bouton <strong>✂️</strong> !</li>
+          </ul>
+        </li>
+        <li>
+          <strong>Créez des morceaux plus longs grâce au Mode Sections (A / B / C / D) :</strong>
+          <ul>
+            <li>Une section fait <strong>16 temps</strong> (~7 à 12 secondes selon le BPM). En remplissant les <strong>4 sections A, B, C, D</strong> et en activant <strong>A→D</strong>, vous obtenez un morceau évolutif de <strong>64 temps</strong> (~30 à 45 secondes par cycle).</li>
+            <li>Astuce rapide : créez votre base en <strong>Section A</strong>, cliquez <strong>→B</strong> (<kbd>Shift+C</kbd>) pour la copier dans <strong>B</strong>, ajoutez un instrument ou changez la mélodie, puis recommencez vers <strong>C</strong> et <strong>D</strong> !</li>
+            <li>Dans <strong>Morceaux &amp; Export WAV (<kbd>9</kbd>)</strong>, choisissez jusqu'à <strong>8× cycles</strong> pour exporter un fichier audio complet de plusieurs minutes.</li>
+          </ul>
+        </li>
+        <li>
+          <strong>Jouez des notes très brèves ou tenues (y compris sur le Stylophone) :</strong>
+          <ul>
+            <li>Sur <strong>tous les instruments</strong> (et spécialement le <strong>Stylophone</strong> avec sa coupure instantanée au relâchement), un appui rapide produit une <strong>note très brève et sèche</strong> (staccato), aussi bien en direct qu'enregistrée dans la boucle, tandis qu'un appui prolongé tient la note aussi longtemps que votre doigt reste dessus.</li>
             <li>Activez <strong>Arpège ↑</strong> ou <strong>Arpège ↕</strong> sur la <strong>Harpe</strong>, le <strong>Kalimba</strong> ou le <strong>Piano</strong> pour obtenir instantanément un accompagnement fluide sans effort.</li>
             <li>Pour les transitions en direct, maintenez <strong>Montée filtre (I)</strong> sur les temps 13 à 16, puis relâchez pile sur le temps 1 !</li>
+          </ul>
+        </li>
+        <li>
+          <strong>Faites grandir une vraie histoire rétro avec votre musique (Écran Pocket Operator LCD) :</strong>
+          <ul>
+            <li><strong>Toujours la même histoire pour la même musique :</strong> KlaSynth crée un héros unique (parmi 12 personnages drôles : <em>Robot Bip-Bop, DJ Minou, Poule Disco, Squelette Funk, Kroa la Grenouille, T-Rex Groove, Octo-Poulpe, Mamie Techno, Banane Cosmique, Coin-Coin Jazz, Ninja du Beat, Chef Pizza</em>) et un scénario basé directement sur vos notes, votre gamme et vos instruments.</li>
+            <li><strong>L'histoire grandit avec votre morceau :</strong> sur 5 secondes simples, votre héros s'éveille et découvre ses premières notes ; ajoutez des accords et le décor pousse (collines, ville, nuit étoilée) ; ajoutez la Batterie ou Techno et les enceintes / lasers / boule disco s'allument ; ajoutez vos bruitages micro et des <strong>bulles BD</strong> apparaissent au-dessus du héros ; ajoutez des <strong>Sections B, C et D</strong> et l'histoire avance en chapitres (un ami débarque, skate ou fusée, pause sur un nuage, OVNI &amp; vache, Boss Boombox, pluie de pizzas, feu d'artifice final) !</li>
+            <li>À tout moment, appuyez sur <strong>Arrêter (<kbd>Espace</kbd>)</strong>, essayez un autre personnage avec <kbd>←</kbd>/<kbd>→</kbd> (ou <strong>Auto</strong> avec <kbd>R</kbd>), ou revenez au synthé (<kbd>Échap</kbd>) pour ajouter de nouvelles notes et voir l'histoire se transformer.</li>
           </ul>
         </li>
       </ol>
@@ -419,14 +452,13 @@ export function buildKlaSynthGuideHtml(): string {
 
       <div class="example-card">
         <div class="example-header">
-          <span class="example-title">6. Soirée Techno Boum-Boum (Club 4/4 &amp; Acid)</span>
-          <span class="example-meta">Gamme : Mi Mineur · 132 BPM · Réverbe 20% · Filtre 95%</span>
+          <span class="example-title">6. Soirée Techno Boum-Boum (Club A+B sur 2 Sections)</span>
+          <span class="example-meta">Gamme : Mi Mineur · 132 BPM · Mode Sections A→B · Réverbe 20%</span>
         </div>
         <ul>
-          <li>Choisissez l'instrument <strong>Techno Boum-Boum</strong> (dans la bibliothèque <kbd>7</kbd> ou via le rythme tout prêt <strong>Techno Boum-Boum</strong> dans <kbd>8</kbd>).</li>
-          <li>Cliquez sur le bouton <strong>4× Boum</strong> dans la boucle 16 temps : les 4 gros kicks <strong>1, 5, 9, 13</strong> se posent tout seuls !</li>
-          <li>Ajoutez le <strong>Hat Techno</strong> sur les contre-temps <strong>3, 7, 11, 15</strong> et quelques <strong>Laser Acid</strong> sur <strong>4, 10, 14</strong>.</li>
-          <li>Par-dessus, sélectionnez <strong>Basse Synthé</strong> (avec <strong>Écho</strong> activé) ou <strong>Stylophone</strong> (avec <strong>Rock</strong> activé) et jouez des notes courtes sur <kbd>A</kbd>/<kbd>Q</kbd>, <kbd>D</kbd> et <kbd>G</kbd>. Maintenez <kbd>I</kbd> (Montée filtre) 4 temps puis relâchez pour le drop !</li>
+          <li>Chargez le rythme tout prêt <strong>Techno Boum-Boum (Club A+B)</strong> dans <strong>Rythmes (<kbd>8</kbd>)</strong> : il active automatiquement les <strong>Sections A + B</strong> enchaînées (32 temps évolutifs !).</li>
+          <li>Ou créez-le vous-même : choisissez <strong>Techno Boum-Boum</strong>, cliquez <strong>4× Boum</strong> en Section A, ajoutez <strong>Hat Techno</strong> sur <strong>3, 7, 11, 15</strong>, puis cliquez <strong>→B</strong> (<kbd>Shift+C</kbd>) et ajoutez des <strong>Laser Acid</strong> et un <strong>Rumble Berlin</strong> pour faire monter l'énergie en Section B !</li>
+          <li>Par-dessus, sélectionnez le <strong>Stylophone</strong> (avec <strong>Rock</strong> activé) et tapez des <strong>notes très brèves</strong> sur <kbd>A</kbd>/<kbd>Q</kbd>, <kbd>D</kbd> et <kbd>G</kbd>. Maintenez <kbd>I</kbd> (Montée filtre) sur la fin de la Section B puis relâchez sur le temps 1 !</li>
         </ul>
       </div>
     </section>
@@ -441,6 +473,25 @@ export function buildKlaSynthGuideHtml(): string {
       <p>
         Si votre nouveau clavier est en <strong>AZERTY</strong> au lieu de <strong>QWERTY</strong> (ou l'inverse), cliquez simplement une fois sur le bouton <strong>QWERTY / AZERTY</strong> en haut à droite pour que les lettres affichées à l'écran correspondent à celles gravées sur votre clavier.
       </p>
+    </section>
+
+    <!-- 6. VERSION ORDINATEUR & SYNCHRO TELEPHONE <-> PC -->
+    <section class="card">
+      <h2>6. Version Ordinateur &amp; Passer du Téléphone au PC (sans connexion Google)</h2>
+      <p>
+        KlaSynth fonctionne désormais aussi en <strong>Version Studio Ordinateur</strong> (Windows, Mac, Linux) avec un panneau latéral dédié (Mixeur 6 pistes direct, accès rapide à vos morceaux et statut de synchronisation).
+      </p>
+      <ol>
+        <li><strong>Installer KlaSynth sur votre ordinateur :</strong> ouvrez le lien web de KlaSynth dans <strong>Chrome</strong> ou <strong>Edge</strong>, puis cliquez sur <strong>Appli PC</strong> (ou l'icône d'installation à droite de la barre d'adresse) pour l'installer comme un vrai logiciel sur votre bureau (sur Safari Mac : <em>Fichier → Ajouter au Dock</em>).</li>
+        <li><strong>Relier votre Téléphone et votre Ordinateur (sans compte Google) :</strong>
+          <ul>
+            <li>Cliquez sur le bouton <strong>Sync</strong> (ou <kbd>Shift</kbd> + <kbd>S</kbd>).</li>
+            <li>Créez un compte simple avec votre <strong>adresse e-mail et un mot de passe</strong> (pas de popup Google qui bloque sur Android !), puis cliquez sur le lien reçu par e-mail pour confirmer votre adresse.</li>
+            <li>Connectez-vous avec le <strong>même e-mail et mot de passe</strong> sur votre autre appareil : vos morceaux sauvegardés et votre session en cours se synchronisent automatiquement ! Un bandeau vert « <strong>Charger</strong> » apparaît dès qu'une modification vient de l'autre appareil.</li>
+          </ul>
+        </li>
+        <li><strong>Transfert express hors ligne (sans compte) :</strong> dans la fenêtre <strong>Sync</strong>, vous pouvez aussi cliquer sur <strong>Exporter fichier</strong> pour sauvegarder un fichier léger <code>.klasynth.json</code> et l'ouvrir sur l'autre appareil via <strong>Importer fichier</strong>.</li>
+      </ol>
     </section>
   </main>
 </body>

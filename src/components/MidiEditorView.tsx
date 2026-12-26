@@ -6,6 +6,7 @@ import {
   ArrowUp,
   Copy,
   Layers,
+  Link2,
   Piano,
   Play,
   Plus,
@@ -17,6 +18,7 @@ import {
   getContrastText,
   getInstrumentById,
   MIDI_DURATION_OPTIONS,
+  SECTIONS,
   TECHNO_PADS,
   transposeNote,
 } from '../data/musicTheory';
@@ -27,12 +29,20 @@ import {
   KeyboardLayout,
   LooperNoteEvent,
   ScaleDefinition,
+  SectionId,
 } from '../types/music';
 import { getKeyLabel } from '../utils/keyboardMap';
 
 interface MidiEditorViewProps {
   scale: ScaleDefinition;
   activeInstrument: InstrumentId;
+  activeSection: SectionId;
+  playingSection: SectionId;
+  chainSections: boolean;
+  sectionCounts: Record<SectionId, number>;
+  onSelectSection: (section: SectionId) => void;
+  onToggleChainSections: () => void;
+  onCopySectionToNext: () => void;
   keyboardLayout: KeyboardLayout;
   keyboardActive: boolean;
   onSelectInstrument: (id: InstrumentId) => void;
@@ -52,10 +62,17 @@ const STEPS = Array.from({ length: 16 }, (_, i) => i);
 export const MidiEditorView: React.FC<MidiEditorViewProps> = ({
   scale,
   activeInstrument,
+  activeSection,
+  playingSection,
+  chainSections,
+  sectionCounts,
+  onSelectSection,
+  onToggleChainSections,
+  onCopySectionToNext,
   keyboardLayout,
   keyboardActive,
   onSelectInstrument,
-  events,
+  events: allEvents,
   currentStep,
   isPlaying,
   customSamples,
@@ -71,13 +88,19 @@ export const MidiEditorView: React.FC<MidiEditorViewProps> = ({
   const [cursorStep, setCursorStep] = useState<number>(0);
 
   const kAdd = getKeyLabel('KeyA', keyboardLayout);
+  const nextSection = SECTIONS[(SECTIONS.indexOf(activeSection) + 1) % SECTIONS.length];
+
+  const events = useMemo(
+    () => allEvents.filter((ev) => (ev.section ?? 'A') === activeSection),
+    [allEvents, activeSection]
+  );
 
   const selectedEvent = useMemo(
     () => events.find((e) => e.id === selectedEventId) ?? null,
     [events, selectedEventId]
   );
 
-  // All instruments present in the loop + the currently active instrument
+  // All instruments present in this section + the currently active instrument
   const trackIds: InstrumentId[] = useMemo(() => {
     const set = new Set<InstrumentId>();
     set.add(activeInstrument);
@@ -309,11 +332,15 @@ export const MidiEditorView: React.FC<MidiEditorViewProps> = ({
         };
       }
 
-      const createdId = onAddEvent(payload);
+      const withSection: Omit<LooperNoteEvent, 'id'> = {
+        ...payload,
+        section: activeSection,
+      };
+      const createdId = onAddEvent(withSection);
       setSelectedEventId(createdId);
-      onPreviewEvent({ ...payload, id: createdId });
+      onPreviewEvent({ ...withSection, id: createdId });
     },
-    [customSamples, onAddEvent, onPreviewEvent, scale]
+    [activeSection, customSamples, onAddEvent, onPreviewEvent, scale]
   );
 
   const selectNoteAtCursor = useCallback(
@@ -489,6 +516,7 @@ export const MidiEditorView: React.FC<MidiEditorViewProps> = ({
           } else {
             const newEv: Omit<LooperNoteEvent, 'id'> = {
               step: cursorStep,
+              section: activeSection,
               instrument: activeInstrument,
               type: row.type,
               notes: row.notes,
@@ -509,6 +537,7 @@ export const MidiEditorView: React.FC<MidiEditorViewProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     activeInstrument,
+    activeSection,
     cursorRow,
     cursorStep,
     events,
@@ -577,20 +606,61 @@ export const MidiEditorView: React.FC<MidiEditorViewProps> = ({
             </kbd>
           </div>
 
-          <span className="text-[11px] font-medium text-[#475569] hidden md:inline">
-            Clavier : <strong className="text-[#17212E]">←→↑↓</strong> naviguer ·{' '}
-            <strong className="text-[#17212E]">{kAdd}</strong> ajouter/choisir ·{' '}
-            <strong className="text-[#17212E]">J/L</strong> décaler ·{' '}
-            <strong className="text-[#17212E]">I/K</strong> note ·{' '}
-            <strong className="text-[#17212E]">Suppr</strong> effacer
-          </span>
+          {/* Sélecteur de Section A / B / C / D en mode MIDI */}
+          <div className="flex items-center gap-1">
+            <div className="flex items-center gap-0.5 bg-[#D8E0E8] p-0.5 rounded-lg border border-[#BDCAD7]">
+              {SECTIONS.map((sec) => {
+                const isSel = activeSection === sec;
+                const hasNotes = (sectionCounts[sec] || 0) > 0;
+                const isPlayingHere = isPlaying && playingSection === sec;
+                return (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => onSelectSection(sec)}
+                    style={isSel ? { backgroundColor: activeColor, color: activeContrast } : undefined}
+                    className={`w-6 h-6 rounded text-[11px] font-bold transition-colors cursor-pointer ${
+                      isSel
+                        ? ''
+                        : hasNotes
+                          ? 'bg-[#EFF3F7] text-[#17212E]'
+                          : 'text-[#64748B] hover:text-[#17212E]'
+                    } ${isPlayingHere && !isSel ? 'ring-1 ring-[#17212E]' : ''}`}
+                  >
+                    {sec}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={onToggleChainSections}
+              className={`flex items-center gap-1 h-7 px-2 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                chainSections
+                  ? 'bg-[#17212E] text-white border-[#17212E]'
+                  : 'bg-[#EFF3F7] text-[#334155] border-[#BDCAD7]'
+              }`}
+            >
+              <Link2 className="w-3 h-3" />
+              <span>{chainSections ? 'A→D' : 'Seule'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onCopySectionToNext}
+              title={`Copier la section ${activeSection} vers ${nextSection} (Shift+C)`}
+              className="flex items-center gap-1 h-7 px-2 rounded-lg bg-[#EFF3F7] hover:bg-[#DFE7EF] border border-[#BDCAD7] text-[11px] font-semibold text-[#17212E] cursor-pointer"
+            >
+              <Copy className="w-3 h-3" />
+              <span>→{nextSection}</span>
+            </button>
+          </div>
         </div>
 
         <span
           className="text-[11px] font-bold px-2 py-0.5 rounded-md"
           style={{ backgroundColor: activeColor, color: activeContrast }}
         >
-          {events.length} {events.length > 1 ? 'notes MIDI' : 'note MIDI'}
+          Section {activeSection} · {events.length} {events.length > 1 ? 'notes' : 'note'}
         </span>
       </div>
 
@@ -787,6 +857,7 @@ export const MidiEditorView: React.FC<MidiEditorViewProps> = ({
                           } else {
                             const newEv: Omit<LooperNoteEvent, 'id'> = {
                               step,
+                              section: activeSection,
                               instrument: activeInstrument,
                               type: row.type,
                               notes: row.notes,

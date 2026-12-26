@@ -43,6 +43,10 @@ export type AppViewMode = 'play' | 'midi';
 
 export type ArpMode = 'off' | 'up' | 'updown' | 'pulse';
 
+export type SectionId = 'A' | 'B' | 'C' | 'D';
+
+export type StepRecSpan = 1 | 2 | 4 | 8 | 16;
+
 export type DrumPadId =
   | 'kick'
   | 'snare'
@@ -180,6 +184,7 @@ export interface ScaleDefinition {
 export interface LooperNoteEvent {
   id: string;
   step: number;
+  section?: SectionId;
   instrument: InstrumentId;
   type: 'chord' | 'note' | 'drum' | 'techno' | 'sample';
   notes: string[];
@@ -195,6 +200,7 @@ export interface PresetGroove {
   style: string;
   bpm: number;
   scaleId: string;
+  chainSections?: boolean;
   events: Omit<LooperNoteEvent, 'id'>[];
 }
 
@@ -216,6 +222,7 @@ export interface SavedSong {
   quickSlots: InstrumentId[];
   trackVolumes: Partial<Record<InstrumentId, number>>;
   trackFx?: Partial<Record<InstrumentId, TrackFxSettings>>;
+  chainSections?: boolean;
   events: LooperNoteEvent[];
 }
 

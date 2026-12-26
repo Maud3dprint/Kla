@@ -1,11 +1,24 @@
 import React from 'react';
-import { Minus, Plus, RotateCcw, Sparkles, Trash2, Waves } from 'lucide-react';
+import {
+  Copy,
+  Link2,
+  Minus,
+  PenLine,
+  Plus,
+  RotateCcw,
+  SkipForward,
+  Sparkles,
+  Trash2,
+  Waves,
+} from 'lucide-react';
 import {
   CUSTOM_SAMPLE_SLOTS,
   DRUM_PADS,
   DRUM_SEQUENCER_LANES,
   getContrastText,
   getInstrumentById,
+  SECTIONS,
+  STEP_REC_OPTIONS,
   TECHNO_PADS,
   TECHNO_SEQUENCER_LANES,
 } from '../data/musicTheory';
@@ -17,6 +30,8 @@ import {
   InstrumentId,
   KeyboardLayout,
   LooperNoteEvent,
+  SectionId,
+  StepRecSpan,
   TechnoPadId,
 } from '../types/music';
 import { getKeyLabel } from '../utils/keyboardMap';
@@ -24,6 +39,13 @@ import { getKeyLabel } from '../utils/keyboardMap';
 interface SequencerFxDeckProps {
   activeInstrument: InstrumentId;
   keyboardLayout: KeyboardLayout;
+  activeSection: SectionId;
+  playingSection: SectionId;
+  chainSections: boolean;
+  sectionCounts: Record<SectionId, number>;
+  onSelectSection: (section: SectionId) => void;
+  onToggleChainSections: () => void;
+  onCopySectionToNext: () => void;
   activeDrumLane: DrumPadId;
   onSelectDrumLane: (lane: DrumPadId) => void;
   activeTechnoLane: TechnoPadId;
@@ -37,6 +59,11 @@ interface SequencerFxDeckProps {
   onSelectCursorStep: (step: number) => void;
   isPlaying: boolean;
   isRecording: boolean;
+  stepRecActive: boolean;
+  stepRecSpan: StepRecSpan;
+  onToggleStepRec: () => void;
+  onChangeStepRecSpan: (span: StepRecSpan) => void;
+  onStepRecRest: () => void;
   events: LooperNoteEvent[];
   onStepClick: (step: number) => void;
   onUndo: () => void;
@@ -61,6 +88,13 @@ const BEAT_GROUPS = [
 export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
   activeInstrument,
   keyboardLayout,
+  activeSection,
+  playingSection,
+  chainSections,
+  sectionCounts,
+  onSelectSection,
+  onToggleChainSections,
+  onCopySectionToNext,
   activeDrumLane,
   onSelectDrumLane,
   activeTechnoLane,
@@ -74,6 +108,11 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
   onSelectCursorStep,
   isPlaying,
   isRecording,
+  stepRecActive,
+  stepRecSpan,
+  onToggleStepRec,
+  onChangeStepRecSpan,
+  onStepRecRest,
   events,
   onStepClick,
   onUndo,
@@ -92,10 +131,15 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
   const contrastText = getContrastText(color);
 
   const kLane = getKeyLabel('KeyM', keyboardLayout);
+  const kChain = getKeyLabel('Backslash', keyboardLayout);
   const kRevDown = getKeyLabel('Comma', keyboardLayout);
   const kRevUp = getKeyLabel('Period', keyboardLayout);
   const kFilDown = getKeyLabel('Semicolon', keyboardLayout);
   const kFilUp = getKeyLabel('Quote', keyboardLayout);
+
+  const displayedSection: SectionId = isPlaying && chainSections ? playingSection : activeSection;
+  const nextSection: SectionId =
+    SECTIONS[(SECTIONS.indexOf(displayedSection) + 1) % SECTIONS.length];
 
   return (
     <section
@@ -108,22 +152,136 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
         style={{ borderColor: `${color}80` }}
       >
         <div className="flex items-center justify-between gap-1.5 flex-nowrap min-w-0">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span className="text-xs [@media(max-height:540px)]:text-[10px] font-bold text-[#17212E] whitespace-nowrap flex items-center gap-1">
-              <span>
-                2. Boucle<span className="landscape-hide"> 16 temps</span>
-              </span>
-              <span
-                className="px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded text-[11px] [@media(max-height:540px)]:text-[10px] font-bold"
-                style={{ backgroundColor: color, color: contrastText }}
-              >
-                {instInfo.shortName}
-              </span>
-            </span>
+          <div className="flex items-center gap-1 min-w-0 overflow-x-auto">
+            {/* Sélecteur de Sections A / B / C / D pour créer des morceaux longs */}
+            <div
+              className="flex items-center gap-0.5 bg-[#D8E0E8] p-0.5 rounded-md border border-[#BDCAD7] shrink-0"
+              title="Sections du morceau A, B, C, D (clavier : Shift + ← / →)"
+            >
+              {SECTIONS.map((sec) => {
+                const isSelected = displayedSection === sec;
+                const isNowPlaying = isPlaying && playingSection === sec;
+                const hasNotes = (sectionCounts[sec] || 0) > 0;
+                return (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => onSelectSection(sec)}
+                    title={`Section ${sec} (${sectionCounts[sec] || 0} sons) · Clavier : Shift + ←/→`}
+                    style={isSelected ? { backgroundColor: color, color: contrastText } : undefined}
+                    className={`relative w-5 h-5 [@media(max-height:540px)]:w-4 [@media(max-height:540px)]:h-4 rounded text-[10px] font-bold flex items-center justify-center transition-colors cursor-pointer ${
+                      isSelected
+                        ? ''
+                        : hasNotes
+                          ? 'bg-[#EFF3F7] text-[#17212E] hover:bg-[#DFE7EF]'
+                          : 'text-[#64748B] hover:text-[#17212E]'
+                    } ${isNowPlaying && !isSelected ? 'ring-1 ring-[#17212E]' : ''}`}
+                  >
+                    <span>{sec}</span>
+                    {hasNotes && !isSelected && (
+                      <span
+                        className="absolute bottom-0.5 right-0.5 w-1 h-1 rounded-full"
+                        style={{ backgroundColor: color }}
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
 
-            {activeInstrument === 'drums' ? (
+            <button
+              type="button"
+              onClick={onToggleChainSections}
+              title={
+                chainSections
+                  ? `Enchaînement actif : joue toutes les sections remplies à la suite (touche ${kChain})`
+                  : `Activer l'enchaînement A→D pour jouer un morceau plus long (touche ${kChain})`
+              }
+              className={`flex items-center gap-0.5 h-6 [@media(max-height:540px)]:h-5 px-1.5 rounded-md border text-[10px] font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                chainSections
+                  ? 'bg-[#17212E] text-white border-[#17212E]'
+                  : 'bg-[#EFF3F7] hover:bg-[#DFE7EF] text-[#334155] border-[#BDCAD7]'
+              }`}
+            >
+              <Link2 className="w-2.5 h-2.5 shrink-0" />
+              <span>{chainSections ? 'A→D' : 'Seule'}</span>
+              <kbd
+                className={`font-mono-tabular text-[8px] font-bold px-0.5 rounded hidden sm:inline landscape-hide ${
+                  chainSections ? 'bg-white/20 text-white' : 'bg-[#D8E0E8] text-[#334155]'
+                }`}
+              >
+                {kChain}
+              </kbd>
+            </button>
+
+            <button
+              type="button"
+              onClick={onCopySectionToNext}
+              title={`Copier toute la section ${displayedSection} vers la section ${nextSection} (clavier : Shift + C)`}
+              className="flex items-center gap-0.5 h-6 [@media(max-height:540px)]:h-5 px-1.5 rounded-md bg-[#EFF3F7] hover:bg-[#DFE7EF] border border-[#BDCAD7] text-[10px] font-semibold text-[#17212E] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            >
+              <Copy className="w-2.5 h-2.5 shrink-0" />
+              <span>→{nextSection}</span>
+            </button>
+
+            {/* Mode Pas à pas (enregistrement calme sans défilement) */}
+            <button
+              type="button"
+              onClick={onToggleStepRec}
+              title={
+                stepRecActive
+                  ? 'Mode Pas à pas actif : jouez vos notes doucement, chaque touche remplit la case sélectionnée (Shift + Entrée pour quitter)'
+                  : 'Activer le mode Pas à pas : enregistrer vos notes doucement sans que la boucle ne défile (Shift + Entrée)'
+              }
+              className={`flex items-center gap-1 h-6 [@media(max-height:540px)]:h-5 px-1.5 rounded-md border text-[10px] font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                stepRecActive
+                  ? 'bg-[#D97706] text-white border-[#B45309] shadow-xs'
+                  : 'bg-[#FEF3C7]/85 hover:bg-[#FDE68A] text-[#92400E] border-[#F59E0B]/60'
+              }`}
+            >
+              <PenLine className="w-2.5 h-2.5 shrink-0" />
+              <span>Pas à pas</span>
+            </button>
+
+            {stepRecActive ? (
+              <div className="flex items-center gap-1 shrink-0">
+                <div
+                  className="flex items-center gap-0.5 bg-[#FEF3C7] p-0.5 rounded-md border border-[#F59E0B]/70"
+                  title="Durée de chaque note en mode Pas à pas (Shift + M pour changer)"
+                >
+                  {STEP_REC_OPTIONS.map((opt) => {
+                    const active = stepRecSpan === opt.span;
+                    return (
+                      <button
+                        key={opt.span}
+                        type="button"
+                        onClick={() => onChangeStepRecSpan(opt.span)}
+                        title={opt.label}
+                        className={`px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded text-[10px] font-mono-tabular transition-colors whitespace-nowrap cursor-pointer ${
+                          active
+                            ? 'bg-[#B45309] text-white font-bold'
+                            : 'font-semibold text-[#78350F] hover:bg-[#FDE68A]'
+                        }`}
+                      >
+                        {opt.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={onStepRecRest}
+                  title="Insérer un silence (sauter des cases vides · clavier : Shift + Espace)"
+                  className="flex items-center gap-0.5 h-6 [@media(max-height:540px)]:h-5 px-1.5 rounded-md bg-[#EFF3F7] hover:bg-[#DFE7EF] border border-[#BDCAD7] text-[10px] font-semibold text-[#17212E] whitespace-nowrap cursor-pointer shrink-0"
+                >
+                  <SkipForward className="w-2.5 h-2.5 text-[#D97706]" />
+                  <span>Silence</span>
+                </button>
+              </div>
+            ) : activeInstrument === 'drums' ? (
               <div
-                className="flex items-center gap-0.5 bg-[#D8E0E8] p-0.5 rounded-md border border-[#BDCAD7] overflow-hidden"
+                className="flex items-center gap-0.5 bg-[#D8E0E8] p-0.5 rounded-md border border-[#BDCAD7] shrink-0"
                 title={`Changer de piste batterie (touche ${kLane})`}
               >
                 {DRUM_SEQUENCER_LANES.map((laneId) => {
@@ -145,9 +303,9 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
                 })}
               </div>
             ) : activeInstrument === 'techno_kick' ? (
-              <div className="flex items-center gap-1 min-w-0">
+              <div className="flex items-center gap-1 shrink-0">
                 <div
-                  className="flex items-center gap-0.5 bg-[#D8E0E8] p-0.5 rounded-md border border-[#BDCAD7] overflow-hidden"
+                  className="flex items-center gap-0.5 bg-[#D8E0E8] p-0.5 rounded-md border border-[#BDCAD7]"
                   title={`Changer de piste Techno (touche ${kLane})`}
                 >
                   {TECHNO_SEQUENCER_LANES.map((laneId) => {
@@ -183,7 +341,7 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
                 onChange={(e) => onSelectSampleLane(e.target.value as CustomSampleId)}
                 aria-label="Choisir le bruitage à programmer"
                 title={`Changer de bruitage (touche ${kLane})`}
-                className="h-6 [@media(max-height:540px)]:h-5 px-1.5 rounded bg-[#EFF3F7] border border-[#BDCAD7] text-[10px] font-semibold text-[#17212E] cursor-pointer max-w-[110px]"
+                className="h-6 [@media(max-height:540px)]:h-5 px-1.5 rounded bg-[#EFF3F7] border border-[#BDCAD7] text-[10px] font-semibold text-[#17212E] cursor-pointer max-w-[110px] shrink-0"
               >
                 {CUSTOM_SAMPLE_SLOTS.map((slot) => {
                   const meta = customSamples[slot.id];
@@ -195,10 +353,11 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
                 })}
               </select>
             ) : (
-              <span className="text-[10px] font-medium text-[#475569] hidden md:inline landscape-hide truncate">
-                {isRecording
-                  ? 'Enregistrement actif : jouez vos touches pour remplir la boucle'
-                  : 'Clavier : ← → choisir une case · L ajouter/retirer'}
+              <span
+                className="px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded text-[10px] font-bold shrink-0 hidden sm:inline"
+                style={{ backgroundColor: color, color: contrastText }}
+              >
+                {instInfo.shortName}
               </span>
             )}
           </div>
@@ -208,11 +367,15 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
               type="button"
               onClick={onUndo}
               disabled={!canUndo}
-              title="Annuler la dernière action (touche B ou Ctrl+Z)"
+              title={
+                stepRecActive
+                  ? 'Annuler la dernière note et reculer le curseur (touche B ou Ctrl+Z)'
+                  : 'Annuler la dernière action (touche B ou Ctrl+Z)'
+              }
               className="flex items-center gap-0.5 h-6 [@media(max-height:540px)]:h-5 px-1.5 rounded bg-[#EFF3F7] hover:bg-[#DFE7EF] disabled:opacity-40 border border-[#BDCAD7] text-[10px] font-medium text-[#17212E] transition-colors cursor-pointer disabled:cursor-default"
             >
               <RotateCcw className="w-3 h-3 [@media(max-height:540px)]:w-2.5 [@media(max-height:540px)]:h-2.5" />
-              <span className="hidden sm:inline landscape-hide">Annuler</span>
+              <span className="hidden lg:inline landscape-hide">Annuler</span>
               <kbd className="font-mono-tabular text-[8px] font-bold px-0.5 rounded bg-[#D8E0E8] text-[#334155]">
                 B
               </kbd>
@@ -221,11 +384,11 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
             <button
               type="button"
               onClick={onClearActiveTrack}
-              title={`Effacer uniquement la piste ${instInfo.name} (touche Retour ⌫)`}
+              title={`Effacer uniquement la piste ${instInfo.name} de la section ${displayedSection} (touche Retour ⌫)`}
               className="flex items-center gap-0.5 h-6 [@media(max-height:540px)]:h-5 px-1.5 rounded bg-[#EFF3F7] hover:bg-[#FEE2E2] hover:border-[#EF4444]/60 border border-[#BDCAD7] text-[10px] font-medium text-[#17212E] hover:text-[#B91C1C] transition-colors cursor-pointer"
             >
               <Trash2 className="w-3 h-3 [@media(max-height:540px)]:w-2.5 [@media(max-height:540px)]:h-2.5" />
-              <span className="hidden sm:inline landscape-hide">Piste</span>
+              <span className="hidden lg:inline landscape-hide">Piste</span>
               <kbd className="font-mono-tabular text-[8px] font-bold px-0.5 rounded bg-[#D8E0E8] text-[#334155]">
                 ⌫
               </kbd>
@@ -234,11 +397,11 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
             <button
               type="button"
               onClick={onClearAll}
-              title="Effacer toute la boucle (touche Suppr ou Shift+⌫)"
+              title={`Vider la section ${displayedSection} (touche Suppr ou Shift+⌫)`}
               className="flex items-center gap-0.5 h-6 [@media(max-height:540px)]:h-5 px-1.5 rounded bg-[#DFE7EF] hover:bg-[#FEE2E2] border border-[#BDCAD7] hover:border-[#EF4444]/60 text-[10px] font-medium text-[#475569] hover:text-[#B91C1C] transition-colors cursor-pointer"
             >
-              <span>Tout</span>
-              <kbd className="font-mono-tabular text-[8px] font-bold px-0.5 rounded bg-[#EFF3F7] text-[#334155] hidden md:inline landscape-hide">
+              <span>Vider</span>
+              <kbd className="font-mono-tabular text-[8px] font-bold px-0.5 rounded bg-[#EFF3F7] text-[#334155] hidden xl:inline landscape-hide">
                 Suppr
               </kbd>
             </button>
@@ -250,9 +413,17 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
           {BEAT_GROUPS.map((group, groupIdx) => (
             <div key={groupIdx} className="grid grid-cols-4 gap-1 [@media(max-height:540px)]:gap-0.5">
               {group.map((step) => {
-                const isCurrentPlayhead = isPlaying && currentStep === step;
+                const isCurrentPlayhead =
+                  isPlaying && currentStep === step && playingSection === displayedSection;
                 const isCursor = cursorStep === step;
+                const isStepRecTarget = stepRecActive && !isPlaying && isCursor;
+                const isStepRecSpanPreview =
+                  stepRecActive &&
+                  !isPlaying &&
+                  step > cursorStep &&
+                  step < Math.min(16, cursorStep + stepRecSpan);
                 const activeTrackStepEvents = events.filter((ev) => {
+                  if ((ev.section ?? 'A') !== displayedSection) return false;
                   if (ev.step !== step || ev.instrument !== activeInstrument) return false;
                   if (activeInstrument === 'drums') {
                     return ev.notes[0] === activeDrumLane;
@@ -290,22 +461,41 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
                     type="button"
                     onClick={() => {
                       onSelectCursorStep(step);
-                      onStepClick(step);
+                      if (!stepRecActive) {
+                        onStepClick(step);
+                      }
                     }}
                     style={stepStyle}
                     aria-label={`Temps ${step + 1}${hasActiveHit ? ` — ${stepLabel}` : ''}`}
+                    title={
+                      stepRecActive
+                        ? `Placer le curseur Pas à pas sur la case ${step + 1}`
+                        : `Temps ${step + 1}`
+                    }
                     className={`relative h-10 sm:h-11 [@media(max-height:540px)]:h-6 rounded-md border flex flex-col items-center justify-center px-0.5 transition-all duration-75 cursor-pointer select-none ${
-                      isCursor ? 'ring-1.5 ring-[#17212E]' : ''
+                      isStepRecTarget
+                        ? 'ring-2 ring-[#D97706] bg-[#FEF3C7]/80 border-[#D97706]'
+                        : isCursor
+                          ? 'ring-1.5 ring-[#17212E]'
+                          : ''
                     } ${
                       isCurrentPlayhead
                         ? '-translate-y-0.5'
                         : hasActiveHit
                           ? ''
-                          : groupIdx % 2 === 1
-                            ? 'bg-[#DCE4ED] border-[#BAC7D4] text-[#475569] hover:border-[#7B91A8]'
-                            : 'bg-[#EFF3F7] border-[#C2CFD9] text-[#475569] hover:border-[#7B91A8]'
+                          : isStepRecSpanPreview
+                            ? 'bg-[#FEF3C7]/50 border-dashed border-[#D97706]/80 text-[#92400E]'
+                            : groupIdx % 2 === 1
+                              ? 'bg-[#DCE4ED] border-[#BAC7D4] text-[#475569] hover:border-[#7B91A8]'
+                              : 'bg-[#EFF3F7] border-[#C2CFD9] text-[#475569] hover:border-[#7B91A8]'
                     }`}
                   >
+                    {isStepRecTarget && (
+                      <span
+                        className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-[#D97706] animate-pulse"
+                        aria-hidden="true"
+                      />
+                    )}
                     <span
                       className={`font-mono-tabular leading-none truncate max-w-full ${
                         hasActiveHit ? 'text-[10px] font-bold' : 'text-[9px] font-semibold'

@@ -8,9 +8,26 @@ import {
   MelodySlot,
   PresetGroove,
   ScaleDefinition,
+  SectionId,
+  StepRecSpan,
   TechnoPadConfig,
   TechnoPadId,
 } from '../types/music';
+
+export const SECTIONS: SectionId[] = ['A', 'B', 'C', 'D'];
+
+export const STEP_REC_OPTIONS: Array<{
+  span: StepRecSpan;
+  shortLabel: string;
+  label: string;
+  duration: string;
+}> = [
+  { span: 1, shortLabel: '¼t', label: '¼ temps (1 case)', duration: '16n' },
+  { span: 2, shortLabel: '½t', label: '½ temps (2 cases)', duration: '8n' },
+  { span: 4, shortLabel: '1t', label: '1 temps (4 cases)', duration: '4n' },
+  { span: 8, shortLabel: '2t', label: '2 temps (8 cases)', duration: '2n' },
+  { span: 16, shortLabel: '4t', label: '4 temps (16 cases)', duration: '1n' },
+];
 
 export const INSTRUMENT_CATEGORIES: Array<{ id: InstrumentCategory; label: string }> = [
   { id: 'claviers', label: 'Claviers & Pianos' },
@@ -494,11 +511,12 @@ export const ARP_MODES = [
 ];
 
 export const MIDI_DURATION_OPTIONS = [
-  { id: '16n', label: 'Très court' },
-  { id: '8n', label: 'Court' },
-  { id: '4n', label: 'Moyen' },
-  { id: '2n', label: 'Long' },
-  { id: '1n', label: 'Très long' },
+  { id: '32n', label: 'Très brève' },
+  { id: '16n', label: 'Brève' },
+  { id: '8n', label: 'Courte' },
+  { id: '4n', label: 'Moyenne' },
+  { id: '2n', label: 'Longue' },
+  { id: '1n', label: 'Très longue' },
 ];
 
 export const DRUM_SEQUENCER_LANES: DrumPadId[] = ['kick', 'snare', 'hihat', 'clap'];
@@ -787,31 +805,47 @@ export const PRESET_GROOVES: PresetGroove[] = [
   },
   {
     id: 'techno-boum-boum',
-    name: 'Techno Boum-Boum (Club 4/4)',
-    style: 'Techno · 132 BPM',
+    name: 'Techno Boum-Boum (Club A+B)',
+    style: 'Techno · 132 BPM · 2 sections',
     bpm: 132,
     scaleId: 'e-minor',
+    chainSections: true,
     events: [
-      { step: 0, instrument: 'techno_kick', type: 'techno', notes: ['kick909'], label: 'Boum 909', fullLabel: 'Boum 909 Club', duration: '16n' },
-      { step: 4, instrument: 'techno_kick', type: 'techno', notes: ['kick909'], label: 'Boum 909', fullLabel: 'Boum 909 Club', duration: '16n' },
-      { step: 8, instrument: 'techno_kick', type: 'techno', notes: ['kick909'], label: 'Boum 909', fullLabel: 'Boum 909 Club', duration: '16n' },
-      { step: 12, instrument: 'techno_kick', type: 'techno', notes: ['kick909'], label: 'Boum 909', fullLabel: 'Boum 909 Club', duration: '16n' },
-      { step: 2, instrument: 'techno_kick', type: 'techno', notes: ['rumble'], label: 'Rumble', fullLabel: 'Rumble Berlin', duration: '16n' },
-      { step: 6, instrument: 'techno_kick', type: 'techno', notes: ['rumble'], label: 'Rumble', fullLabel: 'Rumble Berlin', duration: '16n' },
-      { step: 10, instrument: 'techno_kick', type: 'techno', notes: ['rumble'], label: 'Rumble', fullLabel: 'Rumble Berlin', duration: '16n' },
-      { step: 14, instrument: 'techno_kick', type: 'techno', notes: ['rumble'], label: 'Rumble', fullLabel: 'Rumble Berlin', duration: '16n' },
-      { step: 2, instrument: 'techno_kick', type: 'techno', notes: ['hatoff'], label: 'Hat Off', fullLabel: 'Hat Techno (Tss)', duration: '16n' },
-      { step: 6, instrument: 'techno_kick', type: 'techno', notes: ['hatoff'], label: 'Hat Off', fullLabel: 'Hat Techno (Tss)', duration: '16n' },
-      { step: 10, instrument: 'techno_kick', type: 'techno', notes: ['hatoff'], label: 'Hat Off', fullLabel: 'Hat Techno (Tss)', duration: '16n' },
-      { step: 14, instrument: 'techno_kick', type: 'techno', notes: ['hatoff'], label: 'Hat Off', fullLabel: 'Hat Techno (Tss)', duration: '16n' },
-      { step: 4, instrument: 'techno_kick', type: 'techno', notes: ['clap909'], label: 'Clap 909', fullLabel: 'Clap 909 Club', duration: '16n' },
-      { step: 12, instrument: 'techno_kick', type: 'techno', notes: ['clap909'], label: 'Clap 909', fullLabel: 'Clap 909 Club', duration: '16n' },
-      { step: 15, instrument: 'techno_kick', type: 'techno', notes: ['acidzap'], label: 'Acid Zap', fullLabel: 'Laser Acid 303', duration: '16n' },
-      { step: 0, instrument: 'synth_bass', type: 'note', notes: ['E2'], label: 'Mi', fullLabel: 'Mi — Basse Synthé', duration: '16n' },
-      { step: 3, instrument: 'synth_bass', type: 'note', notes: ['E2'], label: 'Mi', fullLabel: 'Mi — Basse Synthé', duration: '16n' },
-      { step: 6, instrument: 'synth_bass', type: 'note', notes: ['G2'], label: 'Sol', fullLabel: 'Sol — Basse Synthé', duration: '16n' },
-      { step: 10, instrument: 'synth_bass', type: 'note', notes: ['B2'], label: 'Si', fullLabel: 'Si — Basse Synthé', duration: '16n' },
-      { step: 14, instrument: 'synth_bass', type: 'note', notes: ['D2'], label: 'Ré', fullLabel: 'Ré — Basse Synthé', duration: '16n' },
+      // Section A : Mise en place Boum 909 + Rumble + Hat Off
+      { section: 'A', step: 0, instrument: 'techno_kick', type: 'techno', notes: ['kick909'], label: 'Boum 909', fullLabel: 'Boum 909 Club', duration: '16n' },
+      { section: 'A', step: 4, instrument: 'techno_kick', type: 'techno', notes: ['kick909'], label: 'Boum 909', fullLabel: 'Boum 909 Club', duration: '16n' },
+      { section: 'A', step: 8, instrument: 'techno_kick', type: 'techno', notes: ['kick909'], label: 'Boum 909', fullLabel: 'Boum 909 Club', duration: '16n' },
+      { section: 'A', step: 12, instrument: 'techno_kick', type: 'techno', notes: ['kick909'], label: 'Boum 909', fullLabel: 'Boum 909 Club', duration: '16n' },
+      { section: 'A', step: 2, instrument: 'techno_kick', type: 'techno', notes: ['rumble'], label: 'Rumble', fullLabel: 'Rumble Berlin', duration: '16n' },
+      { section: 'A', step: 6, instrument: 'techno_kick', type: 'techno', notes: ['rumble'], label: 'Rumble', fullLabel: 'Rumble Berlin', duration: '16n' },
+      { section: 'A', step: 10, instrument: 'techno_kick', type: 'techno', notes: ['rumble'], label: 'Rumble', fullLabel: 'Rumble Berlin', duration: '16n' },
+      { section: 'A', step: 14, instrument: 'techno_kick', type: 'techno', notes: ['rumble'], label: 'Rumble', fullLabel: 'Rumble Berlin', duration: '16n' },
+      { section: 'A', step: 2, instrument: 'techno_kick', type: 'techno', notes: ['hatoff'], label: 'Hat Off', fullLabel: 'Hat Techno (Tss)', duration: '16n' },
+      { section: 'A', step: 6, instrument: 'techno_kick', type: 'techno', notes: ['hatoff'], label: 'Hat Off', fullLabel: 'Hat Techno (Tss)', duration: '16n' },
+      { section: 'A', step: 10, instrument: 'techno_kick', type: 'techno', notes: ['hatoff'], label: 'Hat Off', fullLabel: 'Hat Techno (Tss)', duration: '16n' },
+      { section: 'A', step: 14, instrument: 'techno_kick', type: 'techno', notes: ['hatoff'], label: 'Hat Off', fullLabel: 'Hat Techno (Tss)', duration: '16n' },
+      { section: 'A', step: 0, instrument: 'synth_bass', type: 'note', notes: ['E2'], label: 'Mi', fullLabel: 'Mi — Basse Synthé', duration: '16n' },
+      { section: 'A', step: 6, instrument: 'synth_bass', type: 'note', notes: ['G2'], label: 'Sol', fullLabel: 'Sol — Basse Synthé', duration: '16n' },
+      { section: 'A', step: 10, instrument: 'synth_bass', type: 'note', notes: ['B2'], label: 'Si', fullLabel: 'Si — Basse Synthé', duration: '16n' },
+      // Section B : Drop Hard Kick + Clap + Acid 303 + Basse dynamique
+      { section: 'B', step: 0, instrument: 'techno_kick', type: 'techno', notes: ['hardkick'], label: 'Boum Hard', fullLabel: 'Boum Hard Rave', duration: '16n' },
+      { section: 'B', step: 4, instrument: 'techno_kick', type: 'techno', notes: ['hardkick'], label: 'Boum Hard', fullLabel: 'Boum Hard Rave', duration: '16n' },
+      { section: 'B', step: 8, instrument: 'techno_kick', type: 'techno', notes: ['hardkick'], label: 'Boum Hard', fullLabel: 'Boum Hard Rave', duration: '16n' },
+      { section: 'B', step: 12, instrument: 'techno_kick', type: 'techno', notes: ['hardkick'], label: 'Boum Hard', fullLabel: 'Boum Hard Rave', duration: '16n' },
+      { section: 'B', step: 4, instrument: 'techno_kick', type: 'techno', notes: ['clap909'], label: 'Clap 909', fullLabel: 'Clap 909 Club', duration: '16n' },
+      { section: 'B', step: 12, instrument: 'techno_kick', type: 'techno', notes: ['clap909'], label: 'Clap 909', fullLabel: 'Clap 909 Club', duration: '16n' },
+      { section: 'B', step: 2, instrument: 'techno_kick', type: 'techno', notes: ['hatoff'], label: 'Hat Off', fullLabel: 'Hat Techno (Tss)', duration: '16n' },
+      { section: 'B', step: 6, instrument: 'techno_kick', type: 'techno', notes: ['hatoff'], label: 'Hat Off', fullLabel: 'Hat Techno (Tss)', duration: '16n' },
+      { section: 'B', step: 10, instrument: 'techno_kick', type: 'techno', notes: ['hatoff'], label: 'Hat Off', fullLabel: 'Hat Techno (Tss)', duration: '16n' },
+      { section: 'B', step: 14, instrument: 'techno_kick', type: 'techno', notes: ['hatoff'], label: 'Hat Off', fullLabel: 'Hat Techno (Tss)', duration: '16n' },
+      { section: 'B', step: 3, instrument: 'techno_kick', type: 'techno', notes: ['acidzap'], label: 'Acid Zap', fullLabel: 'Laser Acid 303', duration: '16n' },
+      { section: 'B', step: 9, instrument: 'techno_kick', type: 'techno', notes: ['acidzap'], label: 'Acid Zap', fullLabel: 'Laser Acid 303', duration: '16n' },
+      { section: 'B', step: 15, instrument: 'techno_kick', type: 'techno', notes: ['acidzap'], label: 'Acid Zap', fullLabel: 'Laser Acid 303', duration: '16n' },
+      { section: 'B', step: 0, instrument: 'synth_bass', type: 'note', notes: ['E2'], label: 'Mi', fullLabel: 'Mi — Basse Synthé', duration: '16n' },
+      { section: 'B', step: 3, instrument: 'synth_bass', type: 'note', notes: ['E2'], label: 'Mi', fullLabel: 'Mi — Basse Synthé', duration: '16n' },
+      { section: 'B', step: 6, instrument: 'synth_bass', type: 'note', notes: ['G2'], label: 'Sol', fullLabel: 'Sol — Basse Synthé', duration: '16n' },
+      { section: 'B', step: 10, instrument: 'synth_bass', type: 'note', notes: ['B2'], label: 'Si', fullLabel: 'Si — Basse Synthé', duration: '16n' },
+      { section: 'B', step: 14, instrument: 'synth_bass', type: 'note', notes: ['D2'], label: 'Ré', fullLabel: 'Ré — Basse Synthé', duration: '16n' },
     ],
   },
 ];

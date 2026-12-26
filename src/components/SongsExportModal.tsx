@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { getScaleById } from '../data/musicTheory';
-import { SavedSong } from '../types/music';
+import { SavedSong, SectionId } from '../types/music';
 
 interface SongsExportModalProps {
   open: boolean;
@@ -25,8 +25,18 @@ interface SongsExportModalProps {
   onNewBlankSong: () => void;
   isExportingWav: boolean;
   exportProgress: number;
-  onExportWav: (bars: number) => void;
+  onExportWav: (cycles: number) => void;
   eventCount: number;
+  bpm: number;
+  activeSections: SectionId[];
+}
+
+function formatDuration(totalSec: number): string {
+  const rounded = Math.max(1, Math.round(totalSec));
+  if (rounded < 60) return `${rounded}s`;
+  const mins = Math.floor(rounded / 60);
+  const secs = rounded % 60;
+  return `${mins}m${secs.toString().padStart(2, '0')}s`;
 }
 
 export const SongsExportModal: React.FC<SongsExportModalProps> = ({
@@ -44,6 +54,8 @@ export const SongsExportModal: React.FC<SongsExportModalProps> = ({
   exportProgress,
   onExportWav,
   eventCount,
+  bpm,
+  activeSections,
 }) => {
   const [exportBars, setExportBars] = useState<number>(2);
   const [justSaved, setJustSaved] = useState(false);
@@ -138,6 +150,11 @@ export const SongsExportModal: React.FC<SongsExportModalProps> = ({
       if (code === 'Digit4' && !isExportingWav) {
         e.preventDefault();
         setExportBars(4);
+        return;
+      }
+      if (code === 'Digit8' && !isExportingWav) {
+        e.preventDefault();
+        setExportBars(8);
         return;
       }
 
@@ -295,29 +312,38 @@ export const SongsExportModal: React.FC<SongsExportModalProps> = ({
               <div>
                 <div className="text-xs font-bold text-[#17212E]">
                   Télécharger en fichier audio (.WAV)
+                  {activeSections.length > 1 && (
+                    <span className="ml-1.5 px-1.5 py-0.5 rounded bg-[#E0F2FE] text-[#0369A1] text-[10px]">
+                      {activeSections.join(' → ')} ({activeSections.length * 16} temps)
+                    </span>
+                  )}
                 </div>
                 <div className="text-[11px] text-[#475569]">
-                  Touches <strong className="text-[#17212E]">1, 2, 4</strong> pour la durée ·{' '}
+                  Touches <strong className="text-[#17212E]">1, 2, 4, 8</strong> pour la durée ·{' '}
                   <strong className="text-[#17212E]">W</strong> pour lancer l&apos;export
                 </div>
               </div>
 
               <div className="flex items-center gap-1 bg-[#DCE4ED] p-0.5 rounded-lg border border-[#BDCAD7]">
-                {[1, 2, 4].map((bars) => (
-                  <button
-                    key={bars}
-                    type="button"
-                    disabled={isExportingWav}
-                    onClick={() => setExportBars(bars)}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
-                      exportBars === bars
-                        ? 'bg-[#17212E] text-white'
-                        : 'text-[#475569] hover:text-[#17212E]'
-                    }`}
-                  >
-                    {bars} {bars > 1 ? 'boucles' : 'boucle'}
-                  </button>
-                ))}
+                {[1, 2, 4, 8].map((cycles) => {
+                  const secPerBar = (60 / Math.max(60, bpm)) * 4;
+                  const estSec = cycles * Math.max(1, activeSections.length) * secPerBar;
+                  return (
+                    <button
+                      key={cycles}
+                      type="button"
+                      disabled={isExportingWav}
+                      onClick={() => setExportBars(cycles)}
+                      className={`px-2 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                        exportBars === cycles
+                          ? 'bg-[#17212E] text-white'
+                          : 'text-[#475569] hover:text-[#17212E]'
+                      }`}
+                    >
+                      {cycles}× <span className="opacity-75 font-mono-tabular">({formatDuration(estSec)})</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 

@@ -25,16 +25,16 @@ export default defineConfig(({ command }) => {
         ],
         manifest: {
           id: base,
-          name: 'KlaSynth — Synthétiseur & Looper Bluetooth',
+          name: 'KlaSynth — Studio Musical PC & Téléphone',
           short_name: 'KlaSynth',
           description:
-            'Synthétiseur musical et looper 16 pas en mode paysage pour clavier Bluetooth, avec 29 vrais instruments, mode MIDI, bruitages micro et export WAV.',
+            'Synthétiseur musical et looper 16 pas synchronisé entre ordinateur et téléphone : 30 vrais instruments, mode MIDI, bruitages micro, écran Pocket Operator et export WAV.',
           lang: 'fr',
           categories: ['music', 'entertainment'],
           theme_color: '#D8E0E8',
           background_color: '#D8E0E8',
           display: 'standalone',
-          orientation: 'landscape',
+          orientation: 'any',
           start_url: base,
           scope: base,
           icons: [
@@ -59,6 +59,7 @@ export default defineConfig(({ command }) => {
           ],
         },
         workbox: {
+          maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           runtimeCaching: [
             {

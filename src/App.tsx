@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Tone from 'tone';
-import { RotateCw, X } from 'lucide-react';
+import { onAuthStateChanged, User } from 'firebase/auth';
+import { Cloud, RefreshCw, RotateCw, X } from 'lucide-react';
 import { audioEngine, SampleStatusMap } from './audio/AudioEngine';
+import { auth } from './firebase';
 import {
   ARP_MODES,
   CUSTOM_SAMPLE_SLOTS,
@@ -13,7 +15,9 @@ import {
   INSTRUMENTS,
   PRESET_GROOVES,
   SCALES,
+  SECTIONS,
   SLOT_CODES,
+  STEP_REC_OPTIONS,
   TECHNO_PADS,
   TECHNO_SEQUENCER_LANES,
   transposeNote,
@@ -34,6 +38,8 @@ import {
   PresetGroove,
   SampleEffectPreset,
   SavedSong,
+  SectionId,
+  StepRecSpan,
   TechnoPadId,
   TrackFxSettings,
 } from './types/music';
@@ -56,7 +62,22 @@ import { DEFAULT_TRACK_FX, InstrumentFxModal } from './components/InstrumentFxMo
 import { MixerModal } from './components/MixerModal';
 import { SongsExportModal } from './components/SongsExportModal';
 import { SampleStudioModal } from './components/SampleStudioModal';
+import { PocketLcdModal } from './components/PocketLcdModal';
+import { PocketVisualPulse, STORY_HEROES } from './components/pocketLcdStory';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { CloudSyncModal } from './components/CloudSyncModal';
+import { DesktopStudioSidebar } from './components/DesktopStudioSidebar';
+import {
+  deleteSongFromCloud,
+  ensureUserProfile,
+  getSavedDeviceLabel,
+  pushWorkspaceToCloud,
+  RemoteWorkspaceSnapshot,
+  saveSongToCloud,
+  subscribeCloudSongs,
+  subscribeCloudWorkspace,
+  WorkspaceSyncPayload,
+} from './utils/cloudSync';
 
 const STORAGE_KEY = 'klasynth_state_v2';
 
@@ -70,7 +91,13 @@ interface SavedSession {
   trackVolumes?: Partial<Record<InstrumentId, number>>;
   trackFx?: Partial<Record<InstrumentId, TrackFxSettings>>;
   songName?: string;
+  chainSections?: boolean;
+  autoOpenLcdOnPlay?: boolean;
   events: LooperNoteEvent[];
+}
+
+function getEventSection(ev: Pick<LooperNoteEvent, 'section'>): SectionId {
+  return ev.section ?? 'A';
 }
 
 function isValidInstrumentId(value: unknown): value is InstrumentId {
@@ -107,6 +134,8 @@ function loadSavedSession(): SavedSession | null {
           ? parsed.trackFx
           : {},
       songName: typeof parsed.songName === 'string' ? parsed.songName : 'Ma boucle',
+      chainSections: Boolean(parsed.chainSections),
+      autoOpenLcdOnPlay: parsed.autoOpenLcdOnPlay !== false,
       events: Array.isArray(parsed.events) ? parsed.events : [],
     };
   } catch {
@@ -166,10 +195,21 @@ export default function App() {
   const [metronomeOn, setMetronomeOn] = useState<boolean>(false);
   const [currentStep, setCurrentStep] = useState<number>(0);
 
+  // Mode Sections A / B / C / D (jusqu'à 64 temps enchaînés)
+  const [activeSection, setActiveSection] = useState<SectionId>('A');
+  const [playingSection, setPlayingSection] = useState<SectionId>('A');
+  const [chainSections, setChainSections] = useState<boolean>(saved?.chainSections ?? false);
+
+  // Mode Pas à pas (enregistrement calme sans défilement)
+  const [stepRecActive, setStepRecActive] = useState<boolean>(false);
+  const [stepRecSpan, setStepRecSpan] = useState<StepRecSpan>(2); // ½ temps (2 cases) par défaut
+
   const [events, setEvents] = useState<LooperNoteEvent[]>(
     saved ? saved.events : DEFAULT_EVENTS
   );
-  const [undoStack, setUndoStack] = useState<LooperNoteEvent[][]>([]);
+  const [undoStack, setUndoStack] = useState<
+    Array<LooperNoteEvent[] | { events: LooperNoteEvent[]; cursorStep: number; section: SectionId }>
+  >([]);
   const [mutedTracks, setMutedTracks] = useState<Partial<Record<InstrumentId, boolean>>>({});
   const [trackVolumes, setTrackVolumes] = useState<Partial<Record<InstrumentId, number>>>(
     saved?.trackVolumes ?? {}
@@ -207,10 +247,51 @@ export default function App() {
   const [songsModalOpen, setSongsModalOpen] = useState<boolean>(false);
   const [sampleStudioOpen, setSampleStudioOpen] = useState<boolean>(false);
   const [presetMenuOpen, setPresetMenuOpen] = useState<boolean>(false);
+  const [pocketLcdOpen, setPocketLcdOpen] = useState<boolean>(false);
+  const [heroOverrideIndex, setHeroOverrideIndex] = useState<number | null>(null);
+  const [autoOpenLcdOnPlay, setAutoOpenLcdOnPlay] = useState<boolean>(
+    saved?.autoOpenLcdOnPlay ?? true
+  );
+  const [pocketVisualPulse, setPocketVisualPulse] = useState<PocketVisualPulse>({
+    step: 0,
+    section: 'A',
+    hasKick: false,
+    hasSnare: false,
+    hasChord: false,
+    hasMelody: false,
+    hasSample: false,
+    hasTechno: false,
+    hasStylo: false,
+    hasStrings: false,
+    pitchNorm: 0.5,
+    noteLabel: '',
+    sampleLabel: '',
+    triggerId: 0,
+  });
   const [librarySlotTarget, setLibrarySlotTarget] = useState<number | null>(null);
   const [sequencerCursorStep, setSequencerCursorStep] = useState<number>(0);
   const [portraitDismissed, setPortraitDismissed] = useState<boolean>(false);
   const [isNarrowPortrait, setIsNarrowPortrait] = useState<boolean>(false);
+
+  // Desktop Studio Sidebar & Cross-Device Cloud Sync (PC <-> Phone sans Google)
+  const [cloudSyncOpen, setCloudSyncOpen] = useState<boolean>(false);
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState<boolean>(true);
+  const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(false);
+  const [isEmailVerified, setIsEmailVerified] = useState<boolean>(false);
+  const [deviceLabel, setDeviceLabel] = useState<string>(() => getSavedDeviceLabel());
+  const [autoCloudSync, setAutoCloudSync] = useState<boolean>(true);
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
+  const [syncMessage, setSyncMessage] = useState<string>('');
+  const [cloudSongs, setCloudSongs] = useState<SavedSong[]>([]);
+  const [lastRemoteWorkspace, setLastRemoteWorkspace] = useState<RemoteWorkspaceSnapshot | null>(
+    null
+  );
+  const [pendingRemoteWorkspace, setPendingRemoteWorkspace] =
+    useState<RemoteWorkspaceSnapshot | null>(null);
+  const lastPushedRevRef = useRef<number>(0);
+  const lastPushedHashRef = useRef<string>('');
+  const profileReadyUidRef = useRef<string | null>(null);
 
   const anyOverlayOpen =
     librarySlotTarget !== null ||
@@ -219,7 +300,9 @@ export default function App() {
     songsModalOpen ||
     sampleStudioOpen ||
     guideOpen ||
-    presetMenuOpen;
+    presetMenuOpen ||
+    pocketLcdOpen ||
+    cloudSyncOpen;
 
   const scale = useMemo(() => getScaleById(scaleId), [scaleId]);
 
@@ -259,6 +342,13 @@ export default function App() {
   const trackVolumesRef = useRef(trackVolumes);
   const scaleIdRef = useRef(scaleId);
   const bpmRef = useRef(fx.bpm);
+  const activeSectionRef = useRef<SectionId>(activeSection);
+  const playingSectionRef = useRef<SectionId>(playingSection);
+  const chainSectionsRef = useRef<boolean>(chainSections);
+  const stepRecActiveRef = useRef<boolean>(stepRecActive);
+  const stepRecSpanRef = useRef<StepRecSpan>(stepRecSpan);
+  const autoOpenLcdOnPlayRef = useRef<boolean>(autoOpenLcdOnPlay);
+  const visualTriggerIdRef = useRef<number>(0);
   const liveHoldTrackerRef = useRef<Map<string, { startedAt: number; eventId: string | null }>>(
     new Map()
   );
@@ -286,6 +376,18 @@ export default function App() {
   trackVolumesRef.current = trackVolumes;
   scaleIdRef.current = scaleId;
   bpmRef.current = fx.bpm;
+  activeSectionRef.current = activeSection;
+  playingSectionRef.current = playingSection;
+  chainSectionsRef.current = chainSections;
+  stepRecActiveRef.current = stepRecActive;
+  stepRecSpanRef.current = stepRecSpan;
+  autoOpenLcdOnPlayRef.current = autoOpenLcdOnPlay;
+
+  const getTargetSection = useCallback((): SectionId => {
+    return isPlayingRef.current && chainSectionsRef.current
+      ? playingSectionRef.current
+      : activeSectionRef.current;
+  }, []);
 
   const flashDisplay = useCallback((primary: string, secondary: string) => {
     const now = Date.now();
@@ -306,6 +408,8 @@ export default function App() {
     setSampleStudioOpen(false);
     setGuideOpen(false);
     setPresetMenuOpen(false);
+    setPocketLcdOpen(false);
+    setCloudSyncOpen(false);
   }, []);
 
   // Preload active 6 favorite instruments + any instruments present in the saved loop + custom IndexedDB samples
@@ -370,6 +474,8 @@ export default function App() {
         trackVolumes,
         trackFx,
         songName: currentSongName,
+        chainSections,
+        autoOpenLcdOnPlay,
         events,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -386,6 +492,8 @@ export default function App() {
     trackVolumes,
     trackFx,
     currentSongName,
+    chainSections,
+    autoOpenLcdOnPlay,
     events,
   ]);
 
@@ -447,50 +555,62 @@ export default function App() {
 
   const msToMusicalDuration = useCallback((heldMs: number): string => {
     const stepMs = 60000 / Math.max(60, bpmRef.current) / 4; // durée d'un 16e de temps
-    if (heldMs <= stepMs * 1.4) return '16n';
+    if (heldMs <= 115) return '32n';
+    if (heldMs <= stepMs * 1.45) return '16n';
     if (heldMs <= stepMs * 2.8) return '8n';
     if (heldMs <= stepMs * 5.2) return '4n';
     if (heldMs <= stepMs * 9.5) return '2n';
     return '1n';
   }, []);
 
-  const recordEventIfArmed = useCallback((ev: Omit<LooperNoteEvent, 'id'>): string | null => {
-    if (!isRecordingRef.current || !isPlayingRef.current) return null;
-    const step = currentStepRef.current;
-    const newId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const recordEventIfArmed = useCallback(
+    (ev: Omit<LooperNoteEvent, 'id'>): string | null => {
+      if (!isRecordingRef.current || !isPlayingRef.current) return null;
+      const step = currentStepRef.current;
+      const targetSection = ev.section ?? getTargetSection();
+      const newId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
-    setEvents((prev) => {
-      const exists = prev.some(
-        (item) =>
-          item.step === step &&
-          item.instrument === ev.instrument &&
-          item.label === ev.label &&
-          item.notes[0] === ev.notes[0]
-      );
-      if (exists) return prev;
+      setEvents((prev) => {
+        const exists = prev.some(
+          (item) =>
+            getEventSection(item) === targetSection &&
+            item.step === step &&
+            item.instrument === ev.instrument &&
+            item.label === ev.label &&
+            item.notes[0] === ev.notes[0]
+        );
+        if (exists) return prev;
 
-      setUndoStack((stack) => [...stack.slice(-24), prev]);
+        setUndoStack((stack) => [...stack.slice(-24), prev]);
 
-      const filtered =
-        ev.type === 'chord'
-          ? prev.filter(
-              (item) =>
-                !(item.step === step && item.instrument === ev.instrument && item.type === 'chord')
-            )
-          : prev;
+        const filtered =
+          ev.type === 'chord'
+            ? prev.filter(
+                (item) =>
+                  !(
+                    getEventSection(item) === targetSection &&
+                    item.step === step &&
+                    item.instrument === ev.instrument &&
+                    item.type === 'chord'
+                  )
+              )
+            : prev;
 
-      return [
-        ...filtered,
-        {
-          ...ev,
-          step,
-          id: newId,
-        },
-      ];
-    });
+        return [
+          ...filtered,
+          {
+            ...ev,
+            section: targetSection,
+            step,
+            id: newId,
+          },
+        ];
+      });
 
-    return newId;
-  }, []);
+      return newId;
+    },
+    [getTargetSection]
+  );
 
   const updateRecordedHoldDuration = useCallback(
     (code: string) => {
@@ -501,7 +621,7 @@ export default function App() {
 
       const heldMs = performance.now() - tracked.startedAt;
       const finalDuration = msToMusicalDuration(heldMs);
-      if (finalDuration === '16n') return;
+      if (finalDuration === '32n') return;
 
       const targetId = tracked.eventId;
       setEvents((prev) =>
@@ -628,30 +748,150 @@ export default function App() {
     }
 
     let stepCounter = 0;
+    let activeBarSection: SectionId = activeSectionRef.current;
     currentStepRef.current = 0;
+    playingSectionRef.current = activeBarSection;
+    setPlayingSection(activeBarSection);
 
     repeatIdRef.current = Tone.getTransport().scheduleRepeat((time) => {
       const step = stepCounter % 16;
+      const barIndex = Math.floor(stepCounter / 16);
       stepCounter += 1;
       currentStepRef.current = step;
+
+      if (step === 0) {
+        if (chainSectionsRef.current) {
+          const nonEmpty = SECTIONS.filter((s) =>
+            eventsRef.current.some((e) => getEventSection(e) === s)
+          );
+          activeBarSection =
+            nonEmpty.length > 0
+              ? nonEmpty[barIndex % nonEmpty.length]
+              : activeSectionRef.current;
+        } else {
+          activeBarSection = activeSectionRef.current;
+        }
+      } else if (!chainSectionsRef.current) {
+        activeBarSection = activeSectionRef.current;
+      }
+
+      playingSectionRef.current = activeBarSection;
 
       if (metroRef.current && step % 4 === 0) {
         audioEngine.triggerMetronome(step === 0, time);
       }
 
-      const stepEvents = eventsRef.current.filter((e) => e.step === step);
+      const stepEvents = eventsRef.current.filter(
+        (e) => e.step === step && getEventSection(e) === activeBarSection
+      );
       let chordDisplayEvent: LooperNoteEvent | null = null;
+      let hasKick = false;
+      let hasSnare = false;
+      let hasChord = false;
+      let hasMelody = false;
+      let hasSample = false;
+      let hasTechno = false;
+      let hasStylo = false;
+      let hasStrings = false;
+      let pitchNoteStr: string | null = null;
+      let pulseLabel = '';
+      let sampleLabel = '';
 
       for (const ev of stepEvents) {
         if (mutedRef.current[ev.instrument]) continue;
         playLooperEvent(ev, time);
-        if (ev.type === 'chord') {
+
+        if (
+          ev.instrument === 'stylophone' ||
+          ev.instrument === 'synth_lead' ||
+          ev.instrument === 'synth_square' ||
+          ev.instrument === 'synth_brass'
+        ) {
+          hasStylo = true;
+        }
+        if (
+          ev.instrument === 'violin' ||
+          ev.instrument === 'strings' ||
+          ev.instrument === 'cello' ||
+          ev.instrument === 'harp' ||
+          ev.instrument === 'choir'
+        ) {
+          hasStrings = true;
+        }
+
+        if (ev.type === 'drum') {
+          const pad = ev.notes[0];
+          if (pad === 'kick' || pad === 'tomLow') hasKick = true;
+          else hasSnare = true;
+          if (!pulseLabel) pulseLabel = ev.label;
+        } else if (ev.type === 'techno') {
+          hasTechno = true;
+          const pad = ev.notes[0];
+          if (pad === 'kick909' || pad === 'hardkick' || pad === 'subbass' || pad === 'rumble') {
+            hasKick = true;
+          } else {
+            hasSnare = true;
+          }
+          if (!pulseLabel) pulseLabel = ev.label;
+        } else if (ev.type === 'sample') {
+          hasSample = true;
+          sampleLabel = ev.label;
+          pulseLabel = ev.label;
+        } else if (ev.type === 'chord') {
           chordDisplayEvent = ev;
+          hasChord = true;
+          if (!pitchNoteStr && ev.notes[0]) pitchNoteStr = ev.notes[0];
+          if (!hasMelody) pulseLabel = ev.label;
+        } else if (ev.type === 'note') {
+          hasMelody = true;
+          if (ev.notes[0]) pitchNoteStr = ev.notes[0];
+          pulseLabel = ev.label;
         }
       }
 
+      // Même sur un morceau 100% mélodique (sans batterie), donner un rebond propre sur les 4 temps
+      if (!hasKick && step % 4 === 0) {
+        const songHasPerc = eventsRef.current.some(
+          (e) => (e.type === 'drum' || e.type === 'techno') && !mutedRef.current[e.instrument]
+        );
+        if (!songHasPerc && eventsRef.current.length > 0) {
+          hasKick = true;
+        }
+      }
+
+      let pitchNorm = 0.5;
+      if (pitchNoteStr) {
+        try {
+          const midi = Tone.Frequency(pitchNoteStr).toMidi();
+          pitchNorm = Math.max(0, Math.min(1, (midi - 48) / 36));
+        } catch {
+          pitchNorm = 0.5;
+        }
+      }
+
+      visualTriggerIdRef.current += 1;
+      const pulseSnapshot: PocketVisualPulse = {
+        step,
+        section: activeBarSection,
+        hasKick,
+        hasSnare,
+        hasChord,
+        hasMelody,
+        hasSample,
+        hasTechno,
+        hasStylo,
+        hasStrings,
+        pitchNorm,
+        noteLabel: pulseLabel,
+        sampleLabel,
+        triggerId: visualTriggerIdRef.current,
+      };
+
+      const drawSection = activeBarSection;
       Tone.getDraw().schedule(() => {
         setCurrentStep(step);
+        setPlayingSection(drawSection);
+        setPocketVisualPulse(pulseSnapshot);
         if (chordDisplayEvent && Date.now() - lastLiveDisplayRef.current > 700) {
           setActiveDisplay({
             primary: chordDisplayEvent.label,
@@ -675,8 +915,11 @@ export default function App() {
     }
     setIsPlaying(false);
     setIsRecording(false);
+    setPocketLcdOpen(false);
     setCurrentStep(0);
     currentStepRef.current = 0;
+    playingSectionRef.current = activeSectionRef.current;
+    setPlayingSection(activeSectionRef.current);
   }, []);
 
   useEffect(() => {
@@ -689,17 +932,36 @@ export default function App() {
     };
   }, []);
 
+  const handleOpenPocketLcd = useCallback(() => {
+    closeAllOverlays();
+    setPocketLcdOpen(true);
+    if (!isPlayingRef.current && eventsRef.current.length > 0) {
+      void startTransport();
+    }
+  }, [closeAllOverlays, startTransport]);
+
   const handleTogglePlay = useCallback(() => {
     if (isExportingWav) return;
     if (isPlayingRef.current) {
       stopTransport();
     } else {
+      if (
+        autoOpenLcdOnPlayRef.current &&
+        eventsRef.current.length > 0 &&
+        !stepRecActiveRef.current
+      ) {
+        setPocketLcdOpen(true);
+      }
       void startTransport();
     }
   }, [isExportingWav, startTransport, stopTransport]);
 
   const handleToggleRec = useCallback(() => {
     if (isExportingWav) return;
+    if (stepRecActiveRef.current) {
+      setStepRecActive(false);
+      stepRecActiveRef.current = false;
+    }
     if (!isPlayingRef.current) {
       setIsRecording(true);
       void startTransport();
@@ -708,9 +970,142 @@ export default function App() {
     }
   }, [isExportingWav, startTransport]);
 
-  // ---- WAV Stereo Audio Export ----
+  // ---- Mode Pas à pas (enregistrement calme sans défilement) ----
+  const advanceStepRecCursor = useCallback(
+    (fromStep: number, fromSec: SectionId, span: StepRecSpan, label: string) => {
+      const rawNext = fromStep + span;
+      if (rawNext < 16) {
+        setSequencerCursorStep(rawNext);
+        sequencerCursorRef.current = rawNext;
+        return;
+      }
+      const secIdx = SECTIONS.indexOf(fromSec);
+      if (secIdx < SECTIONS.length - 1) {
+        const nextSec = SECTIONS[secIdx + 1];
+        setActiveSection(nextSec);
+        activeSectionRef.current = nextSec;
+        setPlayingSection(nextSec);
+        playingSectionRef.current = nextSec;
+        setSequencerCursorStep(0);
+        sequencerCursorRef.current = 0;
+        flashDisplay(`${label} → Sec. ${nextSec}`, 'Suite sur la section suivante (case 1)');
+      } else {
+        const wrapped = rawNext % 16;
+        setSequencerCursorStep(wrapped);
+        sequencerCursorRef.current = wrapped;
+        flashDisplay(`${label} → Case ${wrapped + 1}`, 'Fin de la section D');
+      }
+    },
+    [flashDisplay]
+  );
+
+  const writeStepRecordEvent = useCallback(
+    (ev: Omit<LooperNoteEvent, 'id' | 'step' | 'section'>) => {
+      const step = sequencerCursorRef.current;
+      const sec = activeSectionRef.current;
+      const span = stepRecSpanRef.current;
+      const opt = STEP_REC_OPTIONS.find((o) => o.span === span) ?? STEP_REC_OPTIONS[1];
+      const duration =
+        ev.type === 'drum' || ev.type === 'techno'
+          ? '16n'
+          : ev.type === 'sample'
+            ? '4n'
+            : opt.duration;
+      const newId = `step-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+      setEvents((prev) => {
+        setUndoStack((stack) => [
+          ...stack.slice(-24),
+          { events: prev, cursorStep: step, section: sec },
+        ]);
+
+        const cleaned =
+          ev.type === 'note' || ev.type === 'chord'
+            ? prev.filter(
+                (item) =>
+                  !(
+                    getEventSection(item) === sec &&
+                    item.step === step &&
+                    item.instrument === ev.instrument
+                  )
+              )
+            : prev.filter(
+                (item) =>
+                  !(
+                    getEventSection(item) === sec &&
+                    item.step === step &&
+                    item.instrument === ev.instrument &&
+                    item.notes[0] === ev.notes[0]
+                  )
+              );
+
+        return [
+          ...cleaned,
+          {
+            ...ev,
+            id: newId,
+            section: sec,
+            step,
+            duration,
+          },
+        ];
+      });
+
+      if (sec !== 'A' && !chainSectionsRef.current) {
+        setChainSections(true);
+        chainSectionsRef.current = true;
+      }
+
+      advanceStepRecCursor(step, sec, span, ev.label);
+    },
+    [advanceStepRecCursor]
+  );
+
+  const handleStepRecRest = useCallback(() => {
+    const step = sequencerCursorRef.current;
+    const sec = activeSectionRef.current;
+    const span = stepRecSpanRef.current;
+    const opt = STEP_REC_OPTIONS.find((o) => o.span === span) ?? STEP_REC_OPTIONS[1];
+
+    setUndoStack((stack) => [
+      ...stack.slice(-24),
+      { events: eventsRef.current, cursorStep: step, section: sec },
+    ]);
+    advanceStepRecCursor(step, sec, span, 'Silence');
+    flashDisplay('Silence', `+${opt.shortLabel} (cases vides sautées)`);
+  }, [advanceStepRecCursor, flashDisplay]);
+
+  const handleToggleStepRec = useCallback(() => {
+    setStepRecActive((prev) => {
+      const next = !prev;
+      stepRecActiveRef.current = next;
+      if (next) {
+        stopTransport();
+        const opt =
+          STEP_REC_OPTIONS.find((o) => o.span === stepRecSpanRef.current) ?? STEP_REC_OPTIONS[1];
+        flashDisplay('Pas à pas', `Case ${sequencerCursorRef.current + 1} · ${opt.label}`);
+      } else {
+        flashDisplay('Direct', 'Mode Pas à pas désactivé');
+      }
+      return next;
+    });
+  }, [flashDisplay, stopTransport]);
+
+  const handleChangeStepRecSpan = useCallback(
+    (span: StepRecSpan) => {
+      setStepRecSpan(span);
+      stepRecSpanRef.current = span;
+      const opt = STEP_REC_OPTIONS.find((o) => o.span === span);
+      if (opt) {
+        flashDisplay(opt.shortLabel, `Pas à pas · ${opt.label}`);
+      }
+    },
+    [flashDisplay]
+  );
+
+  // ---- WAV Stereo Audio Export (multi-sections A→D) ----
   const handleExportWav = useCallback(
-    async (bars: number) => {
+    async (cycles: number) => {
       if (isExportingWav || eventsRef.current.length === 0) return;
 
       stopTransport();
@@ -724,9 +1119,14 @@ export default function App() {
       audioEngine.setReverb(fx.reverb);
       audioEngine.setFilter(fx.filter);
 
-      const totalSteps = bars * 16;
       const snapshotEvents = [...eventsRef.current];
       const snapshotMuted = { ...mutedRef.current };
+      const nonEmptySections = SECTIONS.filter((s) =>
+        snapshotEvents.some((e) => getEventSection(e) === s)
+      );
+      const exportSections: SectionId[] =
+        nonEmptySections.length > 0 ? nonEmptySections : ['A'];
+      const totalSteps = cycles * exportSections.length * 16;
 
       audioEngine.startWavCapture();
 
@@ -750,17 +1150,26 @@ export default function App() {
             return;
           }
 
+          const barIdx = Math.floor(stepCounter / 16);
+          const sec = exportSections[barIdx % exportSections.length];
           const step = stepCounter % 16;
           stepCounter += 1;
 
           for (const ev of snapshotEvents) {
-            if (ev.step !== step || snapshotMuted[ev.instrument]) continue;
+            if (
+              ev.step !== step ||
+              getEventSection(ev) !== sec ||
+              snapshotMuted[ev.instrument]
+            ) {
+              continue;
+            }
             playLooperEvent(ev, time);
           }
 
           const pct = Math.min(96, (stepCounter / totalSteps) * 96);
           Tone.getDraw().schedule(() => {
             setCurrentStep(step);
+            setPlayingSection(sec);
             setExportProgress(pct);
           }, time);
         }, '16n');
@@ -777,6 +1186,7 @@ export default function App() {
 
       setExportProgress(100);
       setCurrentStep(0);
+      setPlayingSection(activeSectionRef.current);
       window.setTimeout(() => {
         setIsExportingWav(false);
         setExportProgress(0);
@@ -818,6 +1228,19 @@ export default function App() {
         const playedNotes = audioEngine.attackLiveChord(chord.code, inst, baseNotes, 0.82);
         setCodePressed(chord.code, true);
 
+        if (stepRecActiveRef.current && !isPlayingRef.current) {
+          writeStepRecordEvent({
+            instrument: inst,
+            type: 'chord',
+            notes: playedNotes,
+            label: chord.symbol,
+            fullLabel: `${chord.symbol} — ${chord.frenchName}`,
+            duration: '8n',
+            velocity: 0.78,
+          });
+          return;
+        }
+
         const eventId = recordEventIfArmed({
           step: currentStepRef.current,
           instrument: inst,
@@ -825,7 +1248,7 @@ export default function App() {
           notes: playedNotes,
           label: chord.symbol,
           fullLabel: `${chord.symbol} — ${chord.frenchName}`,
-          duration: '16n',
+          duration: '32n',
           velocity: 0.78,
         });
         liveHoldTrackerRef.current.set(chord.code, {
@@ -840,7 +1263,7 @@ export default function App() {
         void audioEngine.ensureStarted().then(executePress);
       }
     },
-    [recordEventIfArmed, setCodePressed, triggerArpStep]
+    [recordEventIfArmed, setCodePressed, triggerArpStep, writeStepRecordEvent]
   );
 
   const handleReleaseChord = useCallback(
@@ -876,6 +1299,19 @@ export default function App() {
           timestamp: now,
         });
 
+        if (stepRecActiveRef.current && !isPlayingRef.current) {
+          writeStepRecordEvent({
+            instrument: inst,
+            type: 'note',
+            notes: [actualPlayed],
+            label: slot.frenchLabel,
+            fullLabel: `${slot.frenchLabel} (${actualPlayed})`,
+            duration: '8n',
+            velocity: 0.82,
+          });
+          return;
+        }
+
         const eventId = recordEventIfArmed({
           step: currentStepRef.current,
           instrument: inst,
@@ -883,7 +1319,7 @@ export default function App() {
           notes: [actualPlayed],
           label: slot.frenchLabel,
           fullLabel: `${slot.frenchLabel} (${actualPlayed})`,
-          duration: '16n',
+          duration: '32n',
           velocity: 0.82,
         });
         liveHoldTrackerRef.current.set(slot.code, {
@@ -898,7 +1334,7 @@ export default function App() {
         void audioEngine.ensureStarted().then(executePress);
       }
     },
-    [recordEventIfArmed, setCodePressed]
+    [recordEventIfArmed, setCodePressed, writeStepRecordEvent]
   );
 
   const handleReleaseMelody = useCallback(
@@ -927,6 +1363,18 @@ export default function App() {
           timestamp: now,
         });
 
+        if (stepRecActiveRef.current && !isPlayingRef.current) {
+          writeStepRecordEvent({
+            instrument: 'drums',
+            type: 'drum',
+            notes: [padId],
+            label: pad?.shortName ?? padId,
+            fullLabel: pad?.name ?? padId,
+            duration: '16n',
+          });
+          return;
+        }
+
         recordEventIfArmed({
           step: currentStepRef.current,
           instrument: 'drums',
@@ -938,7 +1386,7 @@ export default function App() {
         });
       });
     },
-    [flashCode, recordEventIfArmed]
+    [flashCode, recordEventIfArmed, writeStepRecordEvent]
   );
 
   const handleTriggerDrumCombo = useCallback(
@@ -990,6 +1438,18 @@ export default function App() {
           timestamp: now,
         });
 
+        if (stepRecActiveRef.current && !isPlayingRef.current) {
+          writeStepRecordEvent({
+            instrument: 'techno_kick',
+            type: 'techno',
+            notes: [padId],
+            label: pad?.shortName ?? padId,
+            fullLabel: pad?.name ?? padId,
+            duration: '16n',
+          });
+          return;
+        }
+
         recordEventIfArmed({
           step: currentStepRef.current,
           instrument: 'techno_kick',
@@ -1001,7 +1461,7 @@ export default function App() {
         });
       });
     },
-    [flashCode, recordEventIfArmed]
+    [flashCode, recordEventIfArmed, writeStepRecordEvent]
   );
 
   const handleTriggerTechnoCombo = useCallback(
@@ -1041,18 +1501,24 @@ export default function App() {
     void audioEngine.ensureStarted();
     const beatSteps = [0, 4, 8, 12];
     const kickPad = TECHNO_PADS.find((p) => p.id === 'kick909');
+    const targetSection = getTargetSection();
 
     setEvents((prev) => {
       setUndoStack((stack) => [...stack.slice(-24), prev]);
       const allPresent = beatSteps.every((step) =>
         prev.some(
-          (ev) => ev.instrument === 'techno_kick' && ev.step === step && ev.notes[0] === 'kick909'
+          (ev) =>
+            getEventSection(ev) === targetSection &&
+            ev.instrument === 'techno_kick' &&
+            ev.step === step &&
+            ev.notes[0] === 'kick909'
         )
       );
       if (allPresent) {
         return prev.filter(
           (ev) =>
             !(
+              getEventSection(ev) === targetSection &&
               ev.instrument === 'techno_kick' &&
               beatSteps.includes(ev.step) &&
               ev.notes[0] === 'kick909'
@@ -1063,11 +1529,16 @@ export default function App() {
       const toAdd: LooperNoteEvent[] = [];
       for (const step of beatSteps) {
         const exists = prev.some(
-          (ev) => ev.instrument === 'techno_kick' && ev.step === step && ev.notes[0] === 'kick909'
+          (ev) =>
+            getEventSection(ev) === targetSection &&
+            ev.instrument === 'techno_kick' &&
+            ev.step === step &&
+            ev.notes[0] === 'kick909'
         );
         if (!exists) {
           toAdd.push({
-            id: `${Date.now()}-t4x4-${step}`,
+            id: `${Date.now()}-t4x4-${targetSection}-${step}`,
+            section: targetSection,
             step,
             instrument: 'techno_kick',
             type: 'techno',
@@ -1082,8 +1553,8 @@ export default function App() {
       return [...prev, ...toAdd];
     });
 
-    flashDisplay('4× Boum', 'Temps 1 · 5 · 9 · 13 (Techno 4/4)');
-  }, [flashDisplay]);
+    flashDisplay(`4× Boum (${targetSection})`, 'Temps 1 · 5 · 9 · 13 (Techno 4/4)');
+  }, [flashDisplay, getTargetSection]);
 
   const handleTriggerCustomSample = useCallback(
     (slotId: CustomSampleId, code: string) => {
@@ -1110,6 +1581,18 @@ export default function App() {
           timestamp: now,
         });
 
+        if (stepRecActiveRef.current && !isPlayingRef.current) {
+          writeStepRecordEvent({
+            instrument: 'sampler',
+            type: 'sample',
+            notes: [slotId, String(rate)],
+            label,
+            fullLabel: label,
+            duration: '4n',
+          });
+          return;
+        }
+
         recordEventIfArmed({
           step: currentStepRef.current,
           instrument: 'sampler',
@@ -1121,7 +1604,7 @@ export default function App() {
         });
       });
     },
-    [flashCode, recordEventIfArmed]
+    [flashCode, recordEventIfArmed, writeStepRecordEvent]
   );
 
   // ---- Custom Sample Studio handlers ----
@@ -1231,18 +1714,28 @@ export default function App() {
     (step: number) => {
       void audioEngine.ensureStarted();
       const inst = activeInstrumentRef.current;
+      const targetSection = getTargetSection();
 
       setEvents((prev) => {
         setUndoStack((stack) => [...stack.slice(-24), prev]);
 
         if (inst === 'drums') {
           const exists = prev.some(
-            (ev) => ev.step === step && ev.instrument === 'drums' && ev.notes[0] === activeDrumLane
+            (ev) =>
+              getEventSection(ev) === targetSection &&
+              ev.step === step &&
+              ev.instrument === 'drums' &&
+              ev.notes[0] === activeDrumLane
           );
           if (exists) {
             return prev.filter(
               (ev) =>
-                !(ev.step === step && ev.instrument === 'drums' && ev.notes[0] === activeDrumLane)
+                !(
+                  getEventSection(ev) === targetSection &&
+                  ev.step === step &&
+                  ev.instrument === 'drums' &&
+                  ev.notes[0] === activeDrumLane
+                )
             );
           }
           const pad = DRUM_PADS.find((p) => p.id === activeDrumLane);
@@ -1250,7 +1743,8 @@ export default function App() {
           return [
             ...prev,
             {
-              id: `${Date.now()}-${step}-${activeDrumLane}`,
+              id: `${Date.now()}-${targetSection}-${step}-${activeDrumLane}`,
+              section: targetSection,
               step,
               instrument: 'drums',
               type: 'drum',
@@ -1265,6 +1759,7 @@ export default function App() {
         if (inst === 'techno_kick') {
           const exists = prev.some(
             (ev) =>
+              getEventSection(ev) === targetSection &&
               ev.step === step &&
               ev.instrument === 'techno_kick' &&
               ev.notes[0] === activeTechnoLane
@@ -1273,6 +1768,7 @@ export default function App() {
             return prev.filter(
               (ev) =>
                 !(
+                  getEventSection(ev) === targetSection &&
                   ev.step === step &&
                   ev.instrument === 'techno_kick' &&
                   ev.notes[0] === activeTechnoLane
@@ -1284,7 +1780,8 @@ export default function App() {
           return [
             ...prev,
             {
-              id: `${Date.now()}-${step}-${activeTechnoLane}`,
+              id: `${Date.now()}-${targetSection}-${step}-${activeTechnoLane}`,
+              section: targetSection,
               step,
               instrument: 'techno_kick',
               type: 'techno',
@@ -1298,12 +1795,21 @@ export default function App() {
 
         if (inst === 'sampler') {
           const exists = prev.some(
-            (ev) => ev.step === step && ev.instrument === 'sampler' && ev.notes[0] === activeSampleLane
+            (ev) =>
+              getEventSection(ev) === targetSection &&
+              ev.step === step &&
+              ev.instrument === 'sampler' &&
+              ev.notes[0] === activeSampleLane
           );
           if (exists) {
             return prev.filter(
               (ev) =>
-                !(ev.step === step && ev.instrument === 'sampler' && ev.notes[0] === activeSampleLane)
+                !(
+                  getEventSection(ev) === targetSection &&
+                  ev.step === step &&
+                  ev.instrument === 'sampler' &&
+                  ev.notes[0] === activeSampleLane
+                )
             );
           }
           const meta = customSamplesRef.current[activeSampleLane];
@@ -1319,7 +1825,8 @@ export default function App() {
           return [
             ...prev,
             {
-              id: `${Date.now()}-${step}-${activeSampleLane}`,
+              id: `${Date.now()}-${targetSection}-${step}-${activeSampleLane}`,
+              section: targetSection,
               step,
               instrument: 'sampler',
               type: 'sample',
@@ -1331,9 +1838,21 @@ export default function App() {
           ];
         }
 
-        const existingOnStep = prev.filter((ev) => ev.step === step && ev.instrument === inst);
+        const existingOnStep = prev.filter(
+          (ev) =>
+            getEventSection(ev) === targetSection &&
+            ev.step === step &&
+            ev.instrument === inst
+        );
         if (existingOnStep.length > 0) {
-          return prev.filter((ev) => !(ev.step === step && ev.instrument === inst));
+          return prev.filter(
+            (ev) =>
+              !(
+                getEventSection(ev) === targetSection &&
+                ev.step === step &&
+                ev.instrument === inst
+              )
+          );
         }
 
         const cfg = getInstrumentById(inst);
@@ -1343,32 +1862,35 @@ export default function App() {
           ? rawNotes.map((n) => transposeNote(n, cfg.octaveOffset!))
           : rawNotes;
 
-        audioEngine.triggerChord(inst, notes, cfg.sustained ? '2n' : '4n', undefined, 0.78, false);
+        const stepDuration = inst === 'stylophone' ? '16n' : cfg.sustained ? '2n' : '4n';
+        audioEngine.triggerChord(inst, notes, stepDuration, undefined, 0.78, false);
         return [
           ...prev,
           {
-            id: `${Date.now()}-${step}-${inst}`,
+            id: `${Date.now()}-${targetSection}-${step}-${inst}`,
+            section: targetSection,
             step,
             instrument: inst,
             type: 'chord',
             notes,
             label: tonicChord.symbol,
             fullLabel: `${tonicChord.symbol} — ${tonicChord.frenchName}`,
-            duration: cfg.sustained ? '2n' : '4n',
+            duration: stepDuration,
             velocity: 0.78,
           },
         ];
       });
     },
-    [activeDrumLane, activeSampleLane, activeTechnoLane]
+    [activeDrumLane, activeSampleLane, activeTechnoLane, getTargetSection]
   );
 
   // ---- MIDI Editor CRUD handlers ----
   const handleMidiAddEvent = useCallback((ev: Omit<LooperNoteEvent, 'id'>): string => {
     const id = `midi-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const section = ev.section ?? activeSectionRef.current;
     setEvents((prev) => {
       setUndoStack((stack) => [...stack.slice(-24), prev]);
-      return [...prev, { ...ev, id }];
+      return [...prev, { ...ev, section, id }];
     });
     return id;
   }, []);
@@ -1441,33 +1963,362 @@ export default function App() {
     setTrackVolumes({});
   }, []);
 
-  const handleClearTrack = useCallback((instId: InstrumentId) => {
-    setEvents((prev) => {
-      const hasTrack = prev.some((e) => e.instrument === instId);
-      if (!hasTrack) return prev;
-      setUndoStack((stack) => [...stack.slice(-24), prev]);
-      return prev.filter((e) => e.instrument !== instId);
+  // ---- Mode Sections A / B / C / D ----
+  const handleSelectSection = useCallback(
+    (sec: SectionId) => {
+      setActiveSection(sec);
+      activeSectionRef.current = sec;
+      if (!isPlayingRef.current || !chainSectionsRef.current) {
+        setPlayingSection(sec);
+        playingSectionRef.current = sec;
+      }
+      flashDisplay(`Section ${sec}`, '16 temps sélectionnés');
+    },
+    [flashDisplay]
+  );
+
+  const handleToggleChainSections = useCallback(() => {
+    setChainSections((prev) => {
+      const next = !prev;
+      chainSectionsRef.current = next;
+      flashDisplay(
+        next ? 'A→D ON' : `Sec. ${activeSectionRef.current}`,
+        next ? 'Enchaînement auto des sections' : 'Boucle sur la section active'
+      );
+      return next;
     });
-  }, []);
+  }, [flashDisplay]);
+
+  const handleCopySectionToNext = useCallback(() => {
+    const sourceSec =
+      viewModeRef.current === 'midi' ? activeSectionRef.current : getTargetSection();
+    const nextSec = SECTIONS[(SECTIONS.indexOf(sourceSec) + 1) % SECTIONS.length];
+
+    setEvents((prev) => {
+      const sourceEvents = prev.filter((ev) => getEventSection(ev) === sourceSec);
+      setUndoStack((stack) => [...stack.slice(-24), prev]);
+      const withoutTarget = prev.filter((ev) => getEventSection(ev) !== nextSec);
+      const cloned = sourceEvents.map((ev, idx) => ({
+        ...ev,
+        id: `copy-${nextSec}-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+        section: nextSec,
+      }));
+      return [...withoutTarget, ...cloned];
+    });
+
+    setActiveSection(nextSec);
+    activeSectionRef.current = nextSec;
+    if (!isPlayingRef.current) {
+      setPlayingSection(nextSec);
+      playingSectionRef.current = nextSec;
+    }
+    setChainSections(true);
+    chainSectionsRef.current = true;
+    flashDisplay(`${sourceSec} → ${nextSec}`, 'Copié · Enchaînement A→D activé');
+  }, [flashDisplay, getTargetSection]);
+
+  const handleClearTrack = useCallback(
+    (instId: InstrumentId) => {
+      const targetSection =
+        viewModeRef.current === 'midi' ? activeSectionRef.current : getTargetSection();
+      setEvents((prev) => {
+        const hasTrack = prev.some(
+          (e) => e.instrument === instId && getEventSection(e) === targetSection
+        );
+        if (!hasTrack) return prev;
+        setUndoStack((stack) => [...stack.slice(-24), prev]);
+        return prev.filter(
+          (e) => !(e.instrument === instId && getEventSection(e) === targetSection)
+        );
+      });
+    },
+    [getTargetSection]
+  );
 
   const handleClearAll = useCallback(() => {
+    const targetSection =
+      viewModeRef.current === 'midi' ? activeSectionRef.current : getTargetSection();
     setEvents((prev) => {
       if (prev.length === 0) return prev;
       setUndoStack((stack) => [...stack.slice(-24), prev]);
+      const hasInSection = prev.some((e) => getEventSection(e) === targetSection);
+      if (hasInSection) {
+        return prev.filter((e) => getEventSection(e) !== targetSection);
+      }
       return [];
     });
-  }, []);
+  }, [getTargetSection]);
 
   const handleUndo = useCallback(() => {
     setUndoStack((stack) => {
       if (stack.length === 0) return stack;
       const previous = stack[stack.length - 1];
-      setEvents(previous);
+      if (Array.isArray(previous)) {
+        setEvents(previous);
+      } else {
+        setEvents(previous.events);
+        setSequencerCursorStep(previous.cursorStep);
+        sequencerCursorRef.current = previous.cursorStep;
+        setActiveSection(previous.section);
+        activeSectionRef.current = previous.section;
+        if (!isPlayingRef.current) {
+          setPlayingSection(previous.section);
+          playingSectionRef.current = previous.section;
+        }
+      }
       return stack.slice(0, -1);
     });
   }, []);
 
-  // ---- Multi-Song Management ----
+  // ---- Multi-Song Management & Cloud Sync (PC <-> Téléphone) ----
+  const isCloudVerified = Boolean(cloudUser && isEmailVerified);
+
+  const currentWorkspacePayload = useMemo<WorkspaceSyncPayload>(
+    () => ({
+      songName: currentSongName,
+      scaleId,
+      bpm: fx.bpm,
+      reverb: fx.reverb,
+      filter: fx.filter,
+      quickSlots,
+      trackVolumes,
+      trackFx,
+      chainSections,
+      events,
+    }),
+    [
+      chainSections,
+      currentSongName,
+      events,
+      fx.bpm,
+      fx.filter,
+      fx.reverb,
+      quickSlots,
+      scaleId,
+      trackFx,
+      trackVolumes,
+    ]
+  );
+
+  // Auth listener (Email/Password Firebase Auth)
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setCloudUser(user);
+      setIsEmailVerified(Boolean(user?.emailVerified));
+      setAuthReady(true);
+      if (!user) {
+        profileReadyUidRef.current = null;
+        setCloudSongs([]);
+        setLastRemoteWorkspace(null);
+        setPendingRemoteWorkspace(null);
+        setSyncStatus('idle');
+        setSyncMessage('');
+      }
+    });
+    return unsub;
+  }, []);
+
+  const handleRefreshEmailVerification = useCallback(async (): Promise<boolean> => {
+    const u = auth.currentUser;
+    if (!u) return false;
+    await u.reload();
+    const verified = Boolean(auth.currentUser?.emailVerified);
+    setIsEmailVerified(verified);
+    setCloudUser(auth.currentUser);
+    return verified;
+  }, []);
+
+  // Live Firestore subscriptions when signed in & verified
+  const verifiedUid = isCloudVerified ? cloudUser?.uid ?? null : null;
+  useEffect(() => {
+    if (!authReady || !verifiedUid) return;
+    let cancelled = false;
+    let unsubSongs: (() => void) | null = null;
+    let unsubWorkspace: (() => void) | null = null;
+
+    const displayName = cloudUser?.email?.split('@')[0] || 'Mon Studio';
+    void ensureUserProfile(verifiedUid, displayName, deviceLabel)
+      .then(() => {
+        if (cancelled) return;
+        profileReadyUidRef.current = verifiedUid;
+        setSyncStatus('synced');
+        setSyncMessage('Synchronisé avec le cloud');
+
+        unsubSongs = subscribeCloudSongs(
+          verifiedUid,
+          (remoteSongs) => {
+            setCloudSongs(remoteSongs);
+            setSavedSongs((localPrev) => {
+              const map = new Map<string, SavedSong>();
+              localPrev.forEach((s) => map.set(s.id, s));
+              remoteSongs.forEach((rs) => {
+                const existing = map.get(rs.id);
+                if (!existing || rs.updatedAt >= existing.updatedAt) {
+                  map.set(rs.id, rs);
+                }
+              });
+              const merged = Array.from(map.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+              persistSavedSongs(merged);
+              return merged;
+            });
+          },
+          () => {
+            setSyncStatus('error');
+            setSyncMessage('Synchronisation momentanément indisponible');
+          }
+        );
+
+        unsubWorkspace = subscribeCloudWorkspace(
+          verifiedUid,
+          (remote) => {
+            if (!remote) return;
+            setLastRemoteWorkspace(remote);
+            if (remote.clientRev > lastPushedRevRef.current && remote.deviceLabel !== deviceLabel) {
+              setPendingRemoteWorkspace(remote);
+            }
+          },
+          () => {
+            setSyncStatus('error');
+            setSyncMessage('Lecture cloud momentanément indisponible');
+          }
+        );
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSyncStatus('error');
+          setSyncMessage('Connexion cloud indisponible');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      unsubSongs?.();
+      unsubWorkspace?.();
+    };
+  }, [authReady, cloudUser?.email, deviceLabel, verifiedUid]);
+
+  const handlePushWorkspaceNow = useCallback(async () => {
+    if (!verifiedUid || profileReadyUidRef.current !== verifiedUid) return;
+    const rev = Date.now();
+    lastPushedRevRef.current = rev;
+    const snapshotHash = JSON.stringify(currentWorkspacePayload);
+    setSyncStatus('syncing');
+    setSyncMessage('Envoi vers le cloud…');
+    try {
+      await pushWorkspaceToCloud(verifiedUid, currentWorkspacePayload, deviceLabel, rev);
+      lastPushedHashRef.current = snapshotHash;
+      setSyncStatus('synced');
+      setSyncMessage(`Envoyé (${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })})`);
+      flashDisplay('Sync OK', 'Envoyé vers votre autre appareil');
+    } catch {
+      setSyncStatus('error');
+      setSyncMessage('Échec de l’envoi (vérifiez votre connexion)');
+    }
+  }, [currentWorkspacePayload, deviceLabel, flashDisplay, verifiedUid]);
+
+  // Debounced auto-sync (2.5s when idle, skipping no-op writes for quota efficiency)
+  useEffect(() => {
+    if (!verifiedUid || !autoCloudSync || isPlaying || isRecording) return;
+    if (profileReadyUidRef.current !== verifiedUid) return;
+    const hash = JSON.stringify(currentWorkspacePayload);
+    if (hash === lastPushedHashRef.current) return;
+
+    const timer = window.setTimeout(() => {
+      if (profileReadyUidRef.current !== verifiedUid) return;
+      const rev = Date.now();
+      lastPushedRevRef.current = rev;
+      setSyncStatus('syncing');
+      void pushWorkspaceToCloud(verifiedUid, currentWorkspacePayload, deviceLabel, rev)
+        .then(() => {
+          lastPushedHashRef.current = hash;
+          setSyncStatus('synced');
+          setSyncMessage(
+            `Sync auto (${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })})`
+          );
+        })
+        .catch(() => {
+          setSyncStatus('error');
+          setSyncMessage('En attente de réseau…');
+        });
+    }, 2500);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    autoCloudSync,
+    currentWorkspacePayload,
+    deviceLabel,
+    isPlaying,
+    isRecording,
+    verifiedUid,
+  ]);
+
+  const applyWorkspacePayload = useCallback(
+    (payload: WorkspaceSyncPayload, subtitle = 'Chargé') => {
+      const needed = Array.from(
+        new Set([...payload.quickSlots, ...payload.events.map((e) => e.instrument)])
+      );
+      audioEngine.preloadInstruments(needed);
+
+      setUndoStack((stack) => [...stack.slice(-24), eventsRef.current]);
+      setScaleId(payload.scaleId);
+      setQuickSlots(payload.quickSlots.length === 6 ? payload.quickSlots : DEFAULT_QUICK_SLOTS);
+      setFx((prev) => ({
+        ...prev,
+        bpm: payload.bpm,
+        reverb: payload.reverb,
+        filter: payload.filter,
+      }));
+      setTrackVolumes(payload.trackVolumes ?? {});
+      setTrackFx(payload.trackFx ?? {});
+      INSTRUMENTS.forEach((inst) => {
+        audioEngine.setTrackVolume(inst.id, payload.trackVolumes?.[inst.id] ?? 80);
+        audioEngine.setTrackFx(inst.id, payload.trackFx?.[inst.id] ?? DEFAULT_TRACK_FX);
+      });
+      setMutedTracks({});
+      setEvents(payload.events);
+      setCurrentSongName(payload.songName);
+
+      const hasMulti = new Set(payload.events.map((e) => getEventSection(e))).size > 1;
+      const nextChain = payload.chainSections ?? hasMulti;
+      setChainSections(nextChain);
+      chainSectionsRef.current = nextChain;
+      setActiveSection('A');
+      activeSectionRef.current = 'A';
+      setPlayingSection('A');
+      playingSectionRef.current = 'A';
+      setHeroOverrideIndex(null);
+
+      lastPushedHashRef.current = JSON.stringify(payload);
+      flashDisplay(payload.songName.slice(0, 8), `${payload.bpm} BPM · ${subtitle}`);
+    },
+    [flashDisplay]
+  );
+
+  const handlePullRemoteWorkspace = useCallback(() => {
+    const target = pendingRemoteWorkspace ?? lastRemoteWorkspace;
+    if (!target) return;
+    lastPushedRevRef.current = Math.max(lastPushedRevRef.current, target.clientRev);
+    applyWorkspacePayload(target, `Reçu de ${target.deviceLabel}`);
+    setPendingRemoteWorkspace(null);
+  }, [applyWorkspacePayload, lastRemoteWorkspace, pendingRemoteWorkspace]);
+
+  const handleUploadAllLocalSongs = useCallback(async () => {
+    if (!verifiedUid || profileReadyUidRef.current !== verifiedUid) return;
+    setSyncStatus('syncing');
+    setSyncMessage('Envoi de vos morceaux locaux…');
+    try {
+      for (const song of savedSongs.slice(0, 50)) {
+        await saveSongToCloud(verifiedUid, song, deviceLabel);
+      }
+      setSyncStatus('synced');
+      setSyncMessage('Tous vos morceaux sont dans le cloud');
+      flashDisplay('Cloud OK', `${savedSongs.length} morceaux synchronisés`);
+    } catch {
+      setSyncStatus('error');
+      setSyncMessage('Certains morceaux n’ont pas pu être envoyés');
+    }
+  }, [deviceLabel, flashDisplay, savedSongs, verifiedUid]);
+
   const handleSaveCurrentSong = useCallback(
     (asNew: boolean) => {
       const name = currentSongName.trim() || `Morceau ${savedSongs.length + 1}`;
@@ -1483,6 +2334,7 @@ export default function App() {
         quickSlots,
         trackVolumes,
         trackFx,
+        chainSections,
         events,
       };
       setSavedSongs((prev) => {
@@ -1493,10 +2345,25 @@ export default function App() {
       });
       setCurrentSongId(id);
       setCurrentSongName(name);
+
+      if (verifiedUid && profileReadyUidRef.current === verifiedUid) {
+        setSyncStatus('syncing');
+        void saveSongToCloud(verifiedUid, entry, deviceLabel)
+          .then(() => {
+            setSyncStatus('synced');
+            setSyncMessage(`« ${name} » sauvé dans le cloud`);
+          })
+          .catch(() => {
+            setSyncStatus('error');
+            setSyncMessage('Sauvé localement (cloud hors ligne)');
+          });
+      }
     },
     [
+      chainSections,
       currentSongId,
       currentSongName,
+      deviceLabel,
       events,
       fx.bpm,
       fx.filter,
@@ -1506,6 +2373,7 @@ export default function App() {
       scaleId,
       trackFx,
       trackVolumes,
+      verifiedUid,
     ]
   );
 
@@ -1533,6 +2401,16 @@ export default function App() {
     setCurrentSongId(song.id);
     setCurrentSongName(song.name);
 
+    const hasMulti = new Set(song.events.map((e) => getEventSection(e))).size > 1;
+    const nextChain = song.chainSections ?? hasMulti;
+    setChainSections(nextChain);
+    chainSectionsRef.current = nextChain;
+    setActiveSection('A');
+    activeSectionRef.current = 'A';
+    setPlayingSection('A');
+    playingSectionRef.current = 'A';
+    setHeroOverrideIndex(null);
+
     const now = Date.now();
     lastLiveDisplayRef.current = now;
     setActiveDisplay({
@@ -1553,8 +2431,13 @@ export default function App() {
       if (currentSongId === songId) {
         setCurrentSongId(null);
       }
+      if (verifiedUid && profileReadyUidRef.current === verifiedUid) {
+        void deleteSongFromCloud(verifiedUid, songId).catch(() => {
+          // Local delete already applied
+        });
+      }
     },
-    [currentSongId]
+    [currentSongId, verifiedUid]
   );
 
   const handleNewBlankSong = useCallback(() => {
@@ -1563,6 +2446,12 @@ export default function App() {
     setMutedTracks({});
     setCurrentSongId(null);
     setCurrentSongName(`Nouveau morceau ${savedSongs.length + 1}`);
+    setActiveSection('A');
+    activeSectionRef.current = 'A';
+    setPlayingSection('A');
+    playingSectionRef.current = 'A';
+    setChainSections(false);
+    chainSectionsRef.current = false;
   }, [savedSongs.length]);
 
   const handleLoadPreset = useCallback(
@@ -1586,27 +2475,40 @@ export default function App() {
           }
         }
 
+        const hasMulti = new Set(preset.events.map((e) => getEventSection(e))).size > 1;
+        const nextChain = preset.chainSections ?? hasMulti;
+        setChainSections(nextChain);
+        chainSectionsRef.current = nextChain;
+        setActiveSection('A');
+        activeSectionRef.current = 'A';
+        setPlayingSection('A');
+        playingSectionRef.current = 'A';
+
         setUndoStack((stack) => [...stack.slice(-24), eventsRef.current]);
         setScaleId(preset.scaleId);
         setFx((prev) => ({ ...prev, bpm: preset.bpm }));
         setMutedTracks({});
         setCurrentSongId(null);
         setCurrentSongName(preset.name);
-        setEvents(
-          preset.events.map((ev, idx) => ({
-            ...ev,
-            id: `preset-${preset.id}-${idx}-${Date.now()}`,
-          }))
-        );
+        const loadedEvents = preset.events.map((ev, idx) => ({
+          ...ev,
+          id: `preset-${preset.id}-${idx}-${Date.now()}`,
+        }));
+        setEvents(loadedEvents);
 
         const now = Date.now();
         lastLiveDisplayRef.current = now;
         setActiveDisplay({
           primary: preset.name,
-          secondary: `${preset.bpm} BPM`,
+          secondary: `${preset.bpm} BPM${nextChain ? ' · A→B' : ''}`,
           instrumentName: getInstrumentById(activeInstrumentRef.current).name,
           timestamp: now,
         });
+
+        setHeroOverrideIndex(null);
+        if (autoOpenLcdOnPlayRef.current) {
+          setPocketLcdOpen(true);
+        }
 
         if (!isPlayingRef.current) {
           void startTransport();
@@ -1718,18 +2620,31 @@ export default function App() {
         return;
       }
 
-      // Espace : Lecture / Pause
+      // Espace : Lecture / Pause (Shift + Espace en mode Pas à pas : Silence)
       if (code === 'Space') {
         e.preventDefault();
+        if (
+          e.shiftKey &&
+          stepRecActiveRef.current &&
+          !isPlayingRef.current &&
+          viewModeRef.current === 'play'
+        ) {
+          handleStepRecRest();
+          return;
+        }
         const willPlay = !isPlayingRef.current;
         handleTogglePlay();
         flashDisplay(willPlay ? 'Lecture' : 'Pause', willPlay ? 'Boucle en cours' : 'Boucle en pause');
         return;
       }
 
-      // Entrée : Enregistrer / Stop Enreg.
+      // Entrée : Enregistrer en direct | Shift + Entrée : Mode Pas à pas sans défilement
       if (code === 'Enter') {
         e.preventDefault();
+        if (e.shiftKey && viewModeRef.current === 'play') {
+          handleToggleStepRec();
+          return;
+        }
         const willRec = !isPlayingRef.current || !isRecordingRef.current;
         handleToggleRec();
         flashDisplay(willRec ? 'REC ●' : 'REC Off', willRec ? 'Enregistrement actif' : 'Enregistrement arrêté');
@@ -1820,9 +2735,28 @@ export default function App() {
         return;
       }
 
-      // C : Métronome On / Off
+      // \ (AZERTY : *) : Activer / Couper l'enchaînement des sections A→D
+      if (code === 'Backslash') {
+        e.preventDefault();
+        handleToggleChainSections();
+        return;
+      }
+
+      // Shift + S : Ouvrir la fenêtre Synchronisation PC <-> Téléphone
+      if (code === 'KeyS' && e.shiftKey) {
+        e.preventDefault();
+        closeAllOverlays();
+        setCloudSyncOpen(true);
+        return;
+      }
+
+      // C : Métronome On / Off | Shift+C : Copier la section vers la suivante (A→B→C→D)
       if (code === 'KeyC') {
         e.preventDefault();
+        if (e.shiftKey) {
+          handleCopySectionToNext();
+          return;
+        }
         setMetronomeOn((prev) => {
           const next = !prev;
           flashDisplay(next ? 'Clic ON' : 'Clic OFF', next ? 'Métronome activé' : 'Métronome coupé');
@@ -1884,9 +2818,15 @@ export default function App() {
         return;
       }
 
-      // M : Changer la piste Batterie / Techno / Bruitage dans le séquenceur 16 pas
+      // M : Changer la piste Batterie / Techno / Bruitage | Shift + M en mode Pas à pas : Durée ¼t→½t→1t→2t→4t
       if (code === 'KeyM') {
         e.preventDefault();
+        if (e.shiftKey && stepRecActiveRef.current) {
+          const idx = STEP_REC_OPTIONS.findIndex((o) => o.span === stepRecSpanRef.current);
+          const nextOpt = STEP_REC_OPTIONS[(idx + 1) % STEP_REC_OPTIONS.length];
+          handleChangeStepRecSpan(nextOpt.span);
+          return;
+        }
         if (activeInstrumentRef.current === 'drums') {
           const idx = DRUM_SEQUENCER_LANES.indexOf(activeDrumLaneRef.current);
           const nextLane = DRUM_SEQUENCER_LANES[(idx + 1) % DRUM_SEQUENCER_LANES.length];
@@ -1909,19 +2849,35 @@ export default function App() {
         return;
       }
 
-      // ← / → : Déplacer le curseur sur les 16 temps | L : Activer / Retirer la case
+      // ← / → : Déplacer le curseur sur les 16 temps | Shift + ← / → : Section A/B/C/D | L : Cocher
       if (code === 'ArrowLeft') {
         e.preventDefault();
+        if (e.shiftKey) {
+          const idx = SECTIONS.indexOf(activeSectionRef.current);
+          const prevSec = SECTIONS[(idx + SECTIONS.length - 1) % SECTIONS.length];
+          handleSelectSection(prevSec);
+          return;
+        }
         setSequencerCursorStep((prev) => (prev + 15) % 16);
         return;
       }
       if (code === 'ArrowRight') {
         e.preventDefault();
+        if (e.shiftKey) {
+          const idx = SECTIONS.indexOf(activeSectionRef.current);
+          const nextSec = SECTIONS[(idx + 1) % SECTIONS.length];
+          handleSelectSection(nextSec);
+          return;
+        }
         setSequencerCursorStep((prev) => (prev + 1) % 16);
         return;
       }
       if (code === 'KeyL') {
         e.preventDefault();
+        if (e.shiftKey) {
+          handleOpenPocketLcd();
+          return;
+        }
         const step = sequencerCursorRef.current;
         handleStepClick(step);
         flashDisplay(`Temps ${step + 1}`, 'Case modifiée au clavier');
@@ -2089,18 +3045,25 @@ export default function App() {
   }, [
     closeAllOverlays,
     flashDisplay,
+    handleChangeStepRecSpan,
     handleChangeVolume,
     handleClearAll,
     handleClearTrack,
+    handleCopySectionToNext,
     handleFilterRiseChange,
+    handleOpenPocketLcd,
     handlePressChord,
     handlePressMelody,
     handleReleaseChord,
     handleReleaseMelody,
+    handleSelectSection,
     handleStepClick,
+    handleStepRecRest,
     handleStutterChange,
+    handleToggleChainSections,
     handleTogglePlay,
     handleToggleRec,
+    handleToggleStepRec,
     handleTriggerCustomSample,
     handleTriggerDrum,
     handleTriggerDrumCombo,
@@ -2110,181 +3073,301 @@ export default function App() {
     stopTransport,
   ]);
 
-  const trackEventCounts = useMemo(() => {
-    const counts: Partial<Record<InstrumentId, number>> = {};
+  const sectionCounts = useMemo<Record<SectionId, number>>(() => {
+    const counts: Record<SectionId, number> = { A: 0, B: 0, C: 0, D: 0 };
     for (const ev of events) {
-      counts[ev.instrument] = (counts[ev.instrument] || 0) + 1;
+      counts[getEventSection(ev)] += 1;
     }
     return counts;
   }, [events]);
 
+  const activeSections = useMemo<SectionId[]>(() => {
+    const nonEmpty = SECTIONS.filter((s) => sectionCounts[s] > 0);
+    return nonEmpty.length > 0 ? nonEmpty : ['A'];
+  }, [sectionCounts]);
+
+  const displayedSection: SectionId = isPlaying && chainSections ? playingSection : activeSection;
+
+  const trackEventCounts = useMemo(() => {
+    const counts: Partial<Record<InstrumentId, number>> = {};
+    for (const ev of events) {
+      if (getEventSection(ev) !== displayedSection) continue;
+      counts[ev.instrument] = (counts[ev.instrument] || 0) + 1;
+    }
+    return counts;
+  }, [displayedSection, events]);
+
   return (
-    <div className="h-dvh w-screen overflow-hidden bg-[#D8E0E8] text-[#17212E] flex flex-col safe-pad gap-1.5 sm:gap-2 [@media(max-height:540px)]:gap-1">
-      {isNarrowPortrait && !portraitDismissed && (
-        <div className="shrink-0 bg-[#FEF3C7] border border-[#D97706]/50 rounded-lg px-3 py-1.5 flex items-center justify-between gap-2 text-xs text-[#17212E]">
-          <div className="flex items-center gap-2 min-w-0">
-            <RotateCw className="w-3.5 h-3.5 text-[#B45309] shrink-0" />
-            <span className="truncate font-medium">
-              Tournez votre téléphone en mode paysage pour la console complète.
-            </span>
+    <div className="h-dvh w-screen overflow-hidden bg-[#D8E0E8] text-[#17212E] flex flex-col safe-pad">
+      <div className="flex-1 min-h-0 w-full max-w-[1640px] mx-auto flex flex-col gap-1.5 sm:gap-2 [@media(max-height:540px)]:gap-1 overflow-hidden">
+        {isNarrowPortrait && !portraitDismissed && (
+          <div className="shrink-0 bg-[#FEF3C7] border border-[#D97706]/50 rounded-lg px-3 py-1.5 flex items-center justify-between gap-2 text-xs text-[#17212E]">
+            <div className="flex items-center gap-2 min-w-0">
+              <RotateCw className="w-3.5 h-3.5 text-[#B45309] shrink-0" />
+              <span className="truncate font-medium">
+                Tournez votre téléphone en mode paysage pour la console complète.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPortraitDismissed(true)}
+              className="p-1 text-[#475569] hover:text-[#17212E] cursor-pointer"
+              aria-label="Masquer le conseil"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setPortraitDismissed(true)}
-            className="p-1 text-[#475569] hover:text-[#17212E] cursor-pointer"
-            aria-label="Masquer le conseil"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
+        )}
 
-      {/* ÉTAGE 1 — Commandes, Mode Jouer/MIDI, Morceaux/WAV, Mixeur, Bruitages & Transport */}
-      <TopTransportDeck
-        scale={scale}
-        activeColor={getInstrumentById(activeInstrument).accentColor}
-        viewMode={viewMode}
-        onChangeViewMode={setViewMode}
-        onChangeScale={(newId) => {
-          setScaleId(newId);
-          if (document.activeElement instanceof HTMLElement) {
-            document.activeElement.blur();
-          }
-        }}
-        isPlaying={isPlaying}
-        onTogglePlay={handleTogglePlay}
-        isRecording={isRecording}
-        onToggleRec={handleToggleRec}
-        metronomeOn={metronomeOn}
-        onToggleMetronome={() => setMetronomeOn((m) => !m)}
-        keyboardLayout={keyboardLayout}
-        onToggleKeyboardLayout={() =>
-          setKeyboardLayout((prev) => (prev === 'qwerty' ? 'azerty' : 'qwerty'))
-        }
-        activeDisplay={activeDisplay}
-        presetMenuOpen={presetMenuOpen}
-        onSetPresetMenuOpen={setPresetMenuOpen}
-        onLoadPreset={handleLoadPreset}
-        onOpenSongsExport={() => setSongsModalOpen(true)}
-        onOpenMixer={() => setMixerOpen(true)}
-        onOpenSampleStudio={() => setSampleStudioOpen(true)}
-        onOpenGuide={() => setGuideOpen(true)}
-        customSampleCount={Object.keys(customSamples).length}
-      />
+        {pendingRemoteWorkspace && (
+          <div className="shrink-0 bg-[#D1FAE5] border border-[#059669]/50 rounded-lg px-3 py-1 flex items-center justify-between gap-2 text-xs text-[#065F46]">
+            <div className="flex items-center gap-2 min-w-0">
+              <Cloud className="w-3.5 h-3.5 text-[#059669] shrink-0" />
+              <span className="truncate font-semibold">
+                Nouvelle version reçue depuis <strong>{pendingRemoteWorkspace.deviceLabel}</strong> («{' '}
+                {pendingRemoteWorkspace.songName} »)
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handlePullRemoteWorkspace}
+                className="flex items-center gap-1 h-6 px-2.5 rounded-md bg-[#059669] hover:bg-[#047857] text-white text-[11px] font-bold cursor-pointer"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Charger</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingRemoteWorkspace(null)}
+                className="p-1 text-[#065F46]/70 hover:text-[#065F46] cursor-pointer"
+                aria-label="Ignorer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
 
-      {/* ÉTAGE 2 — 6 Instruments rapides (1 à 6), Volume direct, Effets rapides & Bibliothèque 30 sons */}
-      <InstrumentTrackDeck
-        quickSlots={quickSlots}
-        activeSlotIndex={activeSlotIndex}
-        activeInstrument={activeInstrument}
-        keyboardLayout={keyboardLayout}
-        onSelectSlot={(idx) => {
-          void audioEngine.ensureStarted();
-          heldChordsRef.current = [];
-          audioEngine.releaseAllLive();
-          setActiveSlotIndex(idx);
-        }}
-        onOpenLibraryForSlot={(idx) => setLibrarySlotTarget(idx)}
-        sampleStatus={sampleStatus}
-        trackEventCounts={trackEventCounts}
-        mutedTracks={mutedTracks}
-        onToggleMute={(id) =>
-          setMutedTracks((prev) => ({ ...prev, [id]: !prev[id] }))
-        }
-        onClearTrack={handleClearTrack}
-        activeVolume={trackVolumes[activeInstrument] ?? 80}
-        onChangeActiveVolume={(vol) => handleChangeVolume(activeInstrument, vol)}
-        activeTrackFx={trackFx[activeInstrument] ?? DEFAULT_TRACK_FX}
-        onChangeActiveTrackFx={(next) => handleChangeTrackFx(activeInstrument, next)}
-        onOpenInstrumentFx={() => setInstrumentFxOpen(true)}
-        styloGlide={fx.styloGlide}
-        onToggleStyloGlide={() =>
-          setFx((prev) => ({ ...prev, styloGlide: !prev.styloGlide }))
-        }
-        styloVibrato={fx.styloVibrato}
-        onToggleStyloVibrato={() =>
-          setFx((prev) => ({ ...prev, styloVibrato: !prev.styloVibrato }))
-        }
-      />
-
-      {viewMode === 'midi' ? (
-        <MidiEditorView
+        {/* ÉTAGE 1 — Commandes, Mode Jouer/MIDI, Morceaux/WAV, Mixeur, Bruitages, Sync & Transport */}
+        <TopTransportDeck
           scale={scale}
-          activeInstrument={activeInstrument}
-          keyboardLayout={keyboardLayout}
-          keyboardActive={!anyOverlayOpen}
-          onSelectInstrument={handleSelectInstrumentFromMidi}
-          events={events}
-          currentStep={currentStep}
-          isPlaying={isPlaying}
-          customSamples={customSamples}
-          onAddEvent={handleMidiAddEvent}
-          onUpdateEvent={handleMidiUpdateEvent}
-          onDeleteEvent={handleMidiDeleteEvent}
-          onDuplicateEvent={handleMidiDuplicateEvent}
-          onPreviewEvent={handleMidiPreviewEvent}
-        />
-      ) : (
-        <>
-          {/* ÉTAGE 3 — Boucle 16 temps & Effets sonores */}
-          <SequencerFxDeck
-            activeInstrument={activeInstrument}
-            keyboardLayout={keyboardLayout}
-            activeDrumLane={activeDrumLane}
-            onSelectDrumLane={setActiveDrumLane}
-            activeTechnoLane={activeTechnoLane}
-            onSelectTechnoLane={setActiveTechnoLane}
-            onFillTechno4x4={handleFillTechno4x4}
-            activeSampleLane={activeSampleLane}
-            onSelectSampleLane={setActiveSampleLane}
-            customSamples={customSamples}
-            currentStep={currentStep}
-            cursorStep={sequencerCursorStep}
-            onSelectCursorStep={setSequencerCursorStep}
-            isPlaying={isPlaying}
-            isRecording={isRecording}
-            events={events}
-            onStepClick={handleStepClick}
-            onUndo={handleUndo}
-            canUndo={undoStack.length > 0}
-            onClearActiveTrack={() => handleClearTrack(activeInstrument)}
-            onClearAll={handleClearAll}
-            fx={fx}
-            onChangeBpm={(bpm) => setFx((prev) => ({ ...prev, bpm }))}
-            onChangeReverb={(reverb) => setFx((prev) => ({ ...prev, reverb }))}
-            onChangeFilter={(filter) => setFx((prev) => ({ ...prev, filter }))}
-            onStutterChange={handleStutterChange}
-            onFilterRiseChange={handleFilterRiseChange}
-          />
-
-          {/* ÉTAGE 4 — Accords (+ Arpégiateur) & Mélodie / Batterie / Techno / Bruitages */}
-          <PerformanceKeyboardDeck
-            scale={scale}
-            activeInstrument={activeInstrument}
-            keyboardLayout={keyboardLayout}
-            octaveShift={octaveShift}
-            onChangeOctave={(delta) =>
-              setOctaveShift((prev) => Math.max(-1, Math.min(1, prev + delta)))
+          activeColor={getInstrumentById(activeInstrument).accentColor}
+          viewMode={viewMode}
+          onChangeViewMode={setViewMode}
+          onChangeScale={(newId) => {
+            setScaleId(newId);
+            if (document.activeElement instanceof HTMLElement) {
+              document.activeElement.blur();
             }
-            arpMode={arpMode}
-            onChangeArpMode={setArpMode}
-            samplerPlaybackRate={samplerPlaybackRate}
-            onChangeSamplerPlaybackRate={setSamplerPlaybackRate}
-            customSamples={customSamples}
-            onTriggerCustomSample={handleTriggerCustomSample}
-            onOpenSampleStudio={() => setSampleStudioOpen(true)}
-            pressedCodes={pressedCodes}
-            onPressChord={handlePressChord}
-            onReleaseChord={handleReleaseChord}
-            onPressMelody={handlePressMelody}
-            onReleaseMelody={handleReleaseMelody}
-            onTriggerDrum={handleTriggerDrum}
-            onTriggerDrumCombo={handleTriggerDrumCombo}
-            onTriggerTechno={handleTriggerTechno}
-            onTriggerTechnoCombo={handleTriggerTechnoCombo}
-          />
-        </>
-      )}
+          }}
+          isPlaying={isPlaying}
+          onTogglePlay={handleTogglePlay}
+          isRecording={isRecording}
+          onToggleRec={handleToggleRec}
+          metronomeOn={metronomeOn}
+          onToggleMetronome={() => setMetronomeOn((m) => !m)}
+          keyboardLayout={keyboardLayout}
+          onToggleKeyboardLayout={() =>
+            setKeyboardLayout((prev) => (prev === 'qwerty' ? 'azerty' : 'qwerty'))
+          }
+          activeDisplay={activeDisplay}
+          presetMenuOpen={presetMenuOpen}
+          onSetPresetMenuOpen={setPresetMenuOpen}
+          onLoadPreset={handleLoadPreset}
+          onOpenSongsExport={() => setSongsModalOpen(true)}
+          onOpenMixer={() => setMixerOpen(true)}
+          onOpenSampleStudio={() => setSampleStudioOpen(true)}
+          onOpenGuide={() => setGuideOpen(true)}
+          onOpenPocketLcd={handleOpenPocketLcd}
+          onOpenCloudSync={() => {
+            closeAllOverlays();
+            setCloudSyncOpen(true);
+          }}
+          isCloudConnected={isCloudVerified}
+          isCloudSyncing={syncStatus === 'syncing'}
+          hasPendingRemoteSync={Boolean(pendingRemoteWorkspace)}
+          desktopSidebarOpen={desktopSidebarOpen}
+          onToggleDesktopSidebar={() => setDesktopSidebarOpen((prev) => !prev)}
+          customSampleCount={Object.keys(customSamples).length}
+        />
+
+        {/* Zone Principale : Console 4 étages + Panneau Studio Ordinateur (écrans PC >= 1280px) */}
+        <div className="flex-1 min-h-0 flex gap-2 overflow-hidden">
+          <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-1.5 sm:gap-2 [@media(max-height:540px)]:gap-1 overflow-hidden">
+            {/* ÉTAGE 2 — 6 Instruments rapides (1 à 6), Volume direct, Effets rapides & Bibliothèque 30 sons */}
+            <InstrumentTrackDeck
+              quickSlots={quickSlots}
+              activeSlotIndex={activeSlotIndex}
+              activeInstrument={activeInstrument}
+              keyboardLayout={keyboardLayout}
+              onSelectSlot={(idx) => {
+                void audioEngine.ensureStarted();
+                heldChordsRef.current = [];
+                audioEngine.releaseAllLive();
+                setActiveSlotIndex(idx);
+              }}
+              onOpenLibraryForSlot={(idx) => setLibrarySlotTarget(idx)}
+              sampleStatus={sampleStatus}
+              trackEventCounts={trackEventCounts}
+              mutedTracks={mutedTracks}
+              onToggleMute={(id) =>
+                setMutedTracks((prev) => ({ ...prev, [id]: !prev[id] }))
+              }
+              onClearTrack={handleClearTrack}
+              activeVolume={trackVolumes[activeInstrument] ?? 80}
+              onChangeActiveVolume={(vol) => handleChangeVolume(activeInstrument, vol)}
+              activeTrackFx={trackFx[activeInstrument] ?? DEFAULT_TRACK_FX}
+              onChangeActiveTrackFx={(next) => handleChangeTrackFx(activeInstrument, next)}
+              onOpenInstrumentFx={() => setInstrumentFxOpen(true)}
+              styloGlide={fx.styloGlide}
+              onToggleStyloGlide={() =>
+                setFx((prev) => ({ ...prev, styloGlide: !prev.styloGlide }))
+              }
+              styloVibrato={fx.styloVibrato}
+              onToggleStyloVibrato={() =>
+                setFx((prev) => ({ ...prev, styloVibrato: !prev.styloVibrato }))
+              }
+            />
+
+            {viewMode === 'midi' ? (
+              <MidiEditorView
+                scale={scale}
+                activeInstrument={activeInstrument}
+                keyboardLayout={keyboardLayout}
+                keyboardActive={!anyOverlayOpen}
+                onSelectInstrument={handleSelectInstrumentFromMidi}
+                events={events}
+                currentStep={currentStep}
+                isPlaying={isPlaying}
+                activeSection={activeSection}
+                playingSection={playingSection}
+                chainSections={chainSections}
+                sectionCounts={sectionCounts}
+                onSelectSection={handleSelectSection}
+                onToggleChainSections={handleToggleChainSections}
+                onCopySectionToNext={handleCopySectionToNext}
+                customSamples={customSamples}
+                onAddEvent={handleMidiAddEvent}
+                onUpdateEvent={handleMidiUpdateEvent}
+                onDeleteEvent={handleMidiDeleteEvent}
+                onDuplicateEvent={handleMidiDuplicateEvent}
+                onPreviewEvent={handleMidiPreviewEvent}
+              />
+            ) : (
+              <>
+                {/* ÉTAGE 3 — Boucle 16 temps, Sections A/B/C/D & Effets sonores */}
+                <SequencerFxDeck
+                  activeInstrument={activeInstrument}
+                  keyboardLayout={keyboardLayout}
+                  activeDrumLane={activeDrumLane}
+                  onSelectDrumLane={setActiveDrumLane}
+                  activeTechnoLane={activeTechnoLane}
+                  onSelectTechnoLane={setActiveTechnoLane}
+                  onFillTechno4x4={handleFillTechno4x4}
+                  activeSampleLane={activeSampleLane}
+                  onSelectSampleLane={setActiveSampleLane}
+                  customSamples={customSamples}
+                  currentStep={currentStep}
+                  cursorStep={sequencerCursorStep}
+                  onSelectCursorStep={setSequencerCursorStep}
+                  isPlaying={isPlaying}
+                  isRecording={isRecording}
+                  stepRecActive={stepRecActive}
+                  stepRecSpan={stepRecSpan}
+                  onToggleStepRec={handleToggleStepRec}
+                  onChangeStepRecSpan={handleChangeStepRecSpan}
+                  onStepRecRest={handleStepRecRest}
+                  events={events}
+                  activeSection={activeSection}
+                  playingSection={playingSection}
+                  chainSections={chainSections}
+                  sectionCounts={sectionCounts}
+                  onSelectSection={handleSelectSection}
+                  onToggleChainSections={handleToggleChainSections}
+                  onCopySectionToNext={handleCopySectionToNext}
+                  onStepClick={handleStepClick}
+                  onUndo={handleUndo}
+                  canUndo={undoStack.length > 0}
+                  onClearActiveTrack={() => handleClearTrack(activeInstrument)}
+                  onClearAll={handleClearAll}
+                  fx={fx}
+                  onChangeBpm={(bpm) => setFx((prev) => ({ ...prev, bpm }))}
+                  onChangeReverb={(reverb) => setFx((prev) => ({ ...prev, reverb }))}
+                  onChangeFilter={(filter) => setFx((prev) => ({ ...prev, filter }))}
+                  onStutterChange={handleStutterChange}
+                  onFilterRiseChange={handleFilterRiseChange}
+                />
+
+                {/* ÉTAGE 4 — Accords (+ Arpégiateur) & Mélodie / Batterie / Techno / Bruitages */}
+                <PerformanceKeyboardDeck
+                  scale={scale}
+                  activeInstrument={activeInstrument}
+                  keyboardLayout={keyboardLayout}
+                  octaveShift={octaveShift}
+                  onChangeOctave={(delta) =>
+                    setOctaveShift((prev) => Math.max(-1, Math.min(1, prev + delta)))
+                  }
+                  arpMode={arpMode}
+                  onChangeArpMode={setArpMode}
+                  samplerPlaybackRate={samplerPlaybackRate}
+                  onChangeSamplerPlaybackRate={setSamplerPlaybackRate}
+                  customSamples={customSamples}
+                  onTriggerCustomSample={handleTriggerCustomSample}
+                  onOpenSampleStudio={() => setSampleStudioOpen(true)}
+                  pressedCodes={pressedCodes}
+                  onPressChord={handlePressChord}
+                  onReleaseChord={handleReleaseChord}
+                  onPressMelody={handlePressMelody}
+                  onReleaseMelody={handleReleaseMelody}
+                  onTriggerDrum={handleTriggerDrum}
+                  onTriggerDrumCombo={handleTriggerDrumCombo}
+                  onTriggerTechno={handleTriggerTechno}
+                  onTriggerTechnoCombo={handleTriggerTechnoCombo}
+                />
+              </>
+            )}
+          </div>
+
+          {desktopSidebarOpen && (
+            <DesktopStudioSidebar
+              deviceLabel={deviceLabel}
+              isCloudConnected={isCloudVerified}
+              cloudEmail={cloudUser?.email ?? null}
+              syncStatus={syncStatus}
+              syncMessage={syncMessage}
+              pendingRemoteWorkspace={pendingRemoteWorkspace}
+              onOpenCloudSync={() => {
+                closeAllOverlays();
+                setCloudSyncOpen(true);
+              }}
+              onPushNow={() => void handlePushWorkspaceNow()}
+              onPullRemoteWorkspace={handlePullRemoteWorkspace}
+              quickSlots={quickSlots}
+              activeSlotIndex={activeSlotIndex}
+              onSelectSlot={(idx) => {
+                void audioEngine.ensureStarted();
+                heldChordsRef.current = [];
+                audioEngine.releaseAllLive();
+                setActiveSlotIndex(idx);
+              }}
+              trackVolumes={trackVolumes}
+              mutedTracks={mutedTracks}
+              trackEventCounts={trackEventCounts}
+              onChangeVolume={handleChangeVolume}
+              onToggleMute={(id) =>
+                setMutedTracks((prev) => ({ ...prev, [id]: !prev[id] }))
+              }
+              songs={savedSongs}
+              currentSongId={currentSongId}
+              currentSongName={currentSongName}
+              onSaveCurrentSong={() => handleSaveCurrentSong(false)}
+              onLoadSong={handleLoadSong}
+              onOpenSongsModal={() => setSongsModalOpen(true)}
+            />
+          )}
+        </div>
+      </div>
 
       <InstrumentLibraryModal
         open={librarySlotTarget !== null}
@@ -2352,8 +3435,10 @@ export default function App() {
         onNewBlankSong={handleNewBlankSong}
         isExportingWav={isExportingWav}
         exportProgress={exportProgress}
-        onExportWav={(bars) => void handleExportWav(bars)}
+        onExportWav={(cycles) => void handleExportWav(cycles)}
         eventCount={events.length}
+        bpm={fx.bpm}
+        activeSections={activeSections}
       />
 
       <SampleStudioModal
@@ -2376,6 +3461,58 @@ export default function App() {
           });
         }}
         onActivateSamplerInstrument={handleActivateSamplerInstrument}
+        getSampleBlob={(slotId) => customBlobsRef.current[slotId]}
+      />
+
+      <PocketLcdModal
+        open={pocketLcdOpen}
+        isPlaying={isPlaying}
+        bpm={fx.bpm}
+        scaleId={scaleId}
+        songName={currentSongName}
+        events={events}
+        chainSections={chainSections}
+        playingSection={displayedSection}
+        currentStep={currentStep}
+        visualPulse={pocketVisualPulse}
+        heroOverrideIndex={heroOverrideIndex}
+        autoOpenOnPlay={autoOpenLcdOnPlay}
+        onPrevHero={(curIdx) => {
+          setHeroOverrideIndex((curIdx - 1 + STORY_HEROES.length) % STORY_HEROES.length);
+        }}
+        onNextHero={(curIdx) => {
+          setHeroOverrideIndex((curIdx + 1) % STORY_HEROES.length);
+        }}
+        onResetHeroAuto={() => setHeroOverrideIndex(null)}
+        onToggleAutoOpenOnPlay={() => setAutoOpenLcdOnPlay((prev) => !prev)}
+        onStopPlayback={stopTransport}
+        onCloseKeepPlaying={() => setPocketLcdOpen(false)}
+      />
+
+      <CloudSyncModal
+        open={cloudSyncOpen}
+        onClose={() => setCloudSyncOpen(false)}
+        user={cloudUser}
+        authReady={authReady}
+        isEmailVerified={isEmailVerified}
+        onRefreshVerification={handleRefreshEmailVerification}
+        deviceLabel={deviceLabel}
+        onChangeDeviceLabel={setDeviceLabel}
+        autoCloudSync={autoCloudSync}
+        onToggleAutoCloudSync={() => setAutoCloudSync((prev) => !prev)}
+        syncStatus={syncStatus}
+        syncMessage={syncMessage}
+        lastRemoteWorkspace={lastRemoteWorkspace}
+        currentWorkspace={currentWorkspacePayload}
+        localSongCount={savedSongs.length}
+        cloudSongCount={cloudSongs.length}
+        onPushNow={handlePushWorkspaceNow}
+        onPullRemoteWorkspace={handlePullRemoteWorkspace}
+        onUploadAllLocalSongs={handleUploadAllLocalSongs}
+        onImportProjectPayload={(payload) => {
+          applyWorkspacePayload(payload, 'Fichier importé');
+          setCloudSyncOpen(false);
+        }}
       />
 
       <KeyboardGuideModal

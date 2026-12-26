@@ -1,5 +1,18 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Mic, Play, Sparkles, Square, Trash2, Upload, Volume2, X } from 'lucide-react';
+import {
+  Check,
+  Film,
+  HelpCircle,
+  Mic,
+  Play,
+  Scissors,
+  Sparkles,
+  Square,
+  Trash2,
+  Upload,
+  Volume2,
+  X,
+} from 'lucide-react';
 import { CUSTOM_SAMPLE_SLOTS } from '../data/musicTheory';
 import {
   CustomSampleId,
@@ -7,6 +20,12 @@ import {
   KeyboardLayout,
   SampleEffectPreset,
 } from '../types/music';
+import {
+  computeWaveformPeaks,
+  decodeMediaFileToAudioBuffer,
+  playAudioBufferSlice,
+  sliceAndEncodeWavBlob,
+} from '../utils/audioClipTools';
 
 const SAMPLE_EFFECT_OPTIONS: Array<{ id: SampleEffectPreset; label: string }> = [
   { id: 'normal', label: 'Normal' },
@@ -38,6 +57,17 @@ interface SampleStudioModalProps {
   onDeleteSample: (slotId: CustomSampleId) => void;
   onPreviewSample: (slotId: CustomSampleId) => void;
   onActivateSamplerInstrument: () => void;
+  getSampleBlob?: (slotId: CustomSampleId) => Blob | undefined;
+}
+
+interface TrimmerState {
+  slotId: CustomSampleId;
+  source: 'mic' | 'file';
+  name: string;
+  buffer: AudioBuffer;
+  peaks: number[];
+  startSec: number;
+  endSec: number;
 }
 
 export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
@@ -51,6 +81,7 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
   onDeleteSample,
   onPreviewSample,
   onActivateSamplerInstrument,
+  getSampleBlob,
 }) => {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [recordingSlot, setRecordingSlot] = useState<CustomSampleId | null>(null);
@@ -58,6 +89,9 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
   const [micLevel, setMicLevel] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busySlot, setBusySlot] = useState<CustomSampleId | null>(null);
+  const [showYoutubeHelp, setShowYoutubeHelp] = useState(false);
+  const [trimmer, setTrimmer] = useState<TrimmerState | null>(null);
+  const [isPreviewingSlice, setIsPreviewingSlice] = useState(false);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -66,6 +100,15 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
   const rafRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const fileInputsRef = useRef<Record<string, HTMLInputElement | null>>({});
+  const stopSlicePreviewRef = useRef<(() => void) | null>(null);
+
+  const stopSlicePreview = useCallback(() => {
+    if (stopSlicePreviewRef.current) {
+      stopSlicePreviewRef.current();
+      stopSlicePreviewRef.current = null;
+    }
+    setIsPreviewingSlice(false);
+  }, []);
 
   const cleanupRecording = useCallback(() => {
     if (timerRef.current) {
@@ -201,11 +244,14 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
   );
 
   useEffect(() => {
-    if (!open && recordingSlot) {
-      stopRecording();
+    if (!open) {
+      if (recordingSlot) stopRecording();
+      stopSlicePreview();
+      setTrimmer(null);
     }
     return () => {
       cleanupRecording();
+      stopSlicePreview();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -226,10 +272,34 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
           (target as HTMLInputElement).blur();
           return;
         }
+        if (trimmer) {
+          stopSlicePreview();
+          setTrimmer(null);
+          return;
+        }
         if (recordingSlot) {
           stopRecording();
         } else {
           onClose();
+        }
+        return;
+      }
+
+      if (trimmer) {
+        if (!isTyping && code === 'Space') {
+          e.preventDefault();
+          if (isPreviewingSlice) {
+            stopSlicePreview();
+          } else {
+            stopSlicePreview();
+            setIsPreviewingSlice(true);
+            stopSlicePreviewRef.current = playAudioBufferSlice(
+              trimmer.buffer,
+              trimmer.startSec,
+              trimmer.endSec,
+              () => setIsPreviewingSlice(false)
+            );
+          }
         }
         return;
       }
@@ -330,6 +400,7 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
   }, [
     busySlot,
     customSamples,
+    isPreviewingSlice,
     onActivateSamplerInstrument,
     onClose,
     onDeleteSample,
@@ -339,6 +410,8 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
     selectedIndex,
     startRecording,
     stopRecording,
+    stopSlicePreview,
+    trimmer,
   ]);
 
   if (!open) return null;
@@ -353,9 +426,79 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
     setBusySlot(slotId);
     try {
       const cleanName = file.name.replace(/\.[^/.]+$/, '').slice(0, 22) || defaultName;
-      await onSaveSampleBlob(slotId, file, cleanName, 'file');
+      const buffer = await decodeMediaFileToAudioBuffer(file);
+      const peaks = computeWaveformPeaks(buffer, 64);
+      const initialEnd = Math.min(buffer.duration, Math.max(1.5, Math.min(buffer.duration, 4)));
+      setTrimmer({
+        slotId,
+        source: 'file',
+        name: cleanName,
+        buffer,
+        peaks,
+        startSec: 0,
+        endSec: initialEnd,
+      });
     } catch {
-      setErrorMsg('Ce fichier audio n’a pas pu être lu. Utilisez un fichier MP3, WAV ou M4A.');
+      setErrorMsg(
+        'Impossible d’extraire le son de ce fichier. Vérifiez que la vidéo ou le fichier audio (MP4, MP3, WAV, M4A) contient bien une piste sonore.'
+      );
+    } finally {
+      setBusySlot(null);
+    }
+  };
+
+  const handleOpenTrimmerForExisting = async (slotId: CustomSampleId) => {
+    const blob = getSampleBlob?.(slotId);
+    const meta = customSamples[slotId];
+    if (!blob || !meta) return;
+    setErrorMsg(null);
+    setBusySlot(slotId);
+    try {
+      const buffer = await decodeMediaFileToAudioBuffer(blob);
+      const peaks = computeWaveformPeaks(buffer, 64);
+      setTrimmer({
+        slotId,
+        source: meta.source,
+        name: meta.name,
+        buffer,
+        peaks,
+        startSec: 0,
+        endSec: buffer.duration,
+      });
+    } catch {
+      setErrorMsg('Impossible d’ouvrir le découpeur sur cet extrait.');
+    } finally {
+      setBusySlot(null);
+    }
+  };
+
+  const handlePreviewTrimmer = () => {
+    if (!trimmer) return;
+    if (isPreviewingSlice) {
+      stopSlicePreview();
+      return;
+    }
+    stopSlicePreview();
+    setIsPreviewingSlice(true);
+    stopSlicePreviewRef.current = playAudioBufferSlice(
+      trimmer.buffer,
+      trimmer.startSec,
+      trimmer.endSec,
+      () => setIsPreviewingSlice(false)
+    );
+  };
+
+  const handleConfirmTrim = async () => {
+    if (!trimmer) return;
+    stopSlicePreview();
+    const { slotId, buffer, startSec, endSec, name, source } = trimmer;
+    setBusySlot(slotId);
+    try {
+      const wavBlob = sliceAndEncodeWavBlob(buffer, startSec, endSec);
+      await onSaveSampleBlob(slotId, wavBlob, name, source);
+      setTrimmer(null);
+    } catch {
+      setErrorMsg('Erreur lors de la découpe de cet extrait.');
     } finally {
       setBusySlot(null);
     }
@@ -389,7 +532,21 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowYoutubeHelp((prev) => !prev)}
+              title="Comment récupérer un bruit d'une vidéo YouTube sur le même téléphone Android"
+              className={`flex items-center gap-1 h-8 px-2.5 rounded-lg border text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                showYoutubeHelp
+                  ? 'bg-[#0284C7] text-white border-[#0284C7]'
+                  : 'bg-[#E0F2FE] hover:bg-[#BAE6FD] text-[#0C4A6E] border-[#0284C7]/50'
+              }`}
+            >
+              <HelpCircle className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Son YouTube ?</span>
+              <span className="sm:hidden">YouTube</span>
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -419,9 +576,247 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
           </div>
         </div>
 
+        {showYoutubeHelp && (
+          <div className="shrink-0 mx-3 sm:mx-4 mt-2.5 px-3 py-2.5 rounded-xl bg-[#E0F2FE] border border-[#0284C7]/60 text-[11px] text-[#0C4A6E] space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-bold flex items-center gap-1.5 text-xs">
+                <Film className="w-4 h-4 text-[#0284C7] shrink-0" />
+                <span>Récupérer un bruit d&apos;une vidéo YouTube sur le même téléphone Android (3 étapes) :</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowYoutubeHelp(false)}
+                className="p-0.5 rounded hover:bg-[#BAE6FD] cursor-pointer"
+                aria-label="Fermer l'astuce"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <ol className="list-decimal pl-4 space-y-0.5 leading-snug">
+              <li>
+                Balayez le haut de votre téléphone et lancez l&apos;<strong>Enregistreur d&apos;écran</strong> d&apos;Android en choisissant <strong>« Son multimédia »</strong> (son interne).
+              </li>
+              <li>
+                Lancez le passage de la vidéo YouTube qui contient le bruit que vous aimez (quelques secondes suffisent), puis arrêtez l&apos;enregistrement d&apos;écran.
+              </li>
+              <li>
+                Revenez ici, cliquez sur <strong>« Vidéo/Audio »</strong> sur une case libre, choisissez cette vidéo dans votre Galerie, puis <strong>découpez exactement le bruit</strong> avec les curseurs Début / Fin !
+              </li>
+            </ol>
+          </div>
+        )}
+
         {errorMsg && (
           <div className="shrink-0 mx-4 mt-3 px-3 py-2 rounded-lg bg-[#FEE2E2] border border-[#EF4444]/60 text-xs font-medium text-[#B91C1C]">
             {errorMsg}
+          </div>
+        )}
+
+        {trimmer && (
+          <div className="shrink-0 mx-3 sm:mx-4 mt-2.5 p-3 rounded-xl bg-[#FDF2F8] border-2 border-[#EC4899] space-y-2.5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Scissors className="w-4 h-4 text-[#EC4899] shrink-0" />
+                <span className="text-xs font-bold text-[#17212E]">
+                  Découper l&apos;extrait (Case {CUSTOM_SAMPLE_SLOTS.find((s) => s.id === trimmer.slotId)?.index})
+                </span>
+                <input
+                  type="text"
+                  value={trimmer.name}
+                  onChange={(e) =>
+                    setTrimmer((prev) => (prev ? { ...prev, name: e.target.value } : null))
+                  }
+                  placeholder="Nom du bruitage"
+                  className="h-7 px-2 rounded-md bg-white border border-[#EC4899]/50 text-xs font-bold text-[#17212E] w-36 sm:w-44"
+                />
+              </div>
+              <span className="font-mono-tabular text-[11px] font-bold px-2 py-0.5 rounded bg-[#FCE7F3] text-[#9D174D]">
+                Sélection : {(trimmer.endSec - trimmer.startSec).toFixed(2)}s / {trimmer.buffer.duration.toFixed(1)}s
+              </span>
+            </div>
+
+            {/* Forme d'onde visuelle cliquable */}
+            <div
+              className="relative h-14 w-full rounded-lg bg-[#17212E] px-1.5 py-2 flex items-center gap-[2px] overflow-hidden select-none cursor-pointer"
+              title="Cliquez sur l'onde pour ajuster le début ou la fin"
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                const clickedSec = ratio * trimmer.buffer.duration;
+                setTrimmer((prev) => {
+                  if (!prev) return null;
+                  const distStart = Math.abs(clickedSec - prev.startSec);
+                  const distEnd = Math.abs(clickedSec - prev.endSec);
+                  if (distStart <= distEnd) {
+                    const nextStart = Math.max(0, Math.min(prev.endSec - 0.08, clickedSec));
+                    return { ...prev, startSec: nextStart };
+                  }
+                  const nextEnd = Math.min(
+                    prev.buffer.duration,
+                    Math.max(prev.startSec + 0.08, clickedSec)
+                  );
+                  return { ...prev, endSec: nextEnd };
+                });
+              }}
+            >
+              {trimmer.peaks.map((pk, idx) => {
+                const t = ((idx + 0.5) / trimmer.peaks.length) * trimmer.buffer.duration;
+                const inside = t >= trimmer.startSec && t <= trimmer.endSec;
+                return (
+                  <div
+                    key={idx}
+                    className={`flex-1 rounded-full transition-colors ${
+                      inside ? 'bg-[#EC4899]' : 'bg-[#64748B]/45'
+                    }`}
+                    style={{ height: `${Math.max(12, Math.round(pk * 100))}%` }}
+                  />
+                );
+              })}
+            </div>
+
+            {/* Curseurs Début et Fin */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-bold text-[#334155]">Début : {trimmer.startSec.toFixed(2)}s</span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setTrimmer((p) =>
+                          p ? { ...p, startSec: Math.max(0, p.startSec - 0.1) } : null
+                        )
+                      }
+                      className="px-1.5 py-0.5 rounded bg-white border border-[#BDCAD7] text-[10px] font-bold cursor-pointer"
+                    >
+                      −0.1s
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setTrimmer((p) =>
+                          p
+                            ? { ...p, startSec: Math.min(p.endSec - 0.08, p.startSec + 0.1) }
+                            : null
+                        )
+                      }
+                      className="px-1.5 py-0.5 rounded bg-white border border-[#BDCAD7] text-[10px] font-bold cursor-pointer"
+                    >
+                      +0.1s
+                    </button>
+                  </div>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(0.05, trimmer.buffer.duration - 0.08)}
+                  step={0.02}
+                  value={trimmer.startSec}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    setTrimmer((p) =>
+                      p ? { ...p, startSec: Math.min(val, p.endSec - 0.08) } : null
+                    );
+                  }}
+                  aria-label="Début de la découpe"
+                  className="hardware-fader w-full"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-bold text-[#334155]">Fin : {trimmer.endSec.toFixed(2)}s</span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setTrimmer((p) =>
+                          p
+                            ? { ...p, endSec: Math.max(p.startSec + 0.08, p.endSec - 0.1) }
+                            : null
+                        )
+                      }
+                      className="px-1.5 py-0.5 rounded bg-white border border-[#BDCAD7] text-[10px] font-bold cursor-pointer"
+                    >
+                      −0.1s
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setTrimmer((p) =>
+                          p
+                            ? { ...p, endSec: Math.min(p.buffer.duration, p.endSec + 0.1) }
+                            : null
+                        )
+                      }
+                      className="px-1.5 py-0.5 rounded bg-white border border-[#BDCAD7] text-[10px] font-bold cursor-pointer"
+                    >
+                      +0.1s
+                    </button>
+                  </div>
+                </div>
+                <input
+                  type="range"
+                  min={0.08}
+                  max={trimmer.buffer.duration}
+                  step={0.02}
+                  value={trimmer.endSec}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    setTrimmer((p) =>
+                      p ? { ...p, endSec: Math.max(val, p.startSec + 0.08) } : null
+                    );
+                  }}
+                  aria-label="Fin de la découpe"
+                  className="hardware-fader w-full"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handlePreviewTrimmer}
+                className={`h-8 px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                  isPreviewingSlice
+                    ? 'bg-[#DC2626] text-white'
+                    : 'bg-[#059669] hover:bg-[#047857] text-white'
+                }`}
+              >
+                {isPreviewingSlice ? (
+                  <>
+                    <Square className="w-3 h-3 fill-current" />
+                    <span>Stop</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    <span>Écouter l&apos;extrait (Esp)</span>
+                  </>
+                )}
+              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopSlicePreview();
+                    setTrimmer(null);
+                  }}
+                  className="h-8 px-3 rounded-lg bg-[#E6ECF2] hover:bg-[#D5DFE9] border border-[#BDCAD7] text-xs font-semibold text-[#334155] cursor-pointer"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleConfirmTrim()}
+                  className="h-8 px-3.5 rounded-lg bg-[#EC4899] hover:bg-[#DB2777] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Valider &amp; Enregistrer</span>
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
@@ -522,7 +917,7 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
                       fileInputsRef.current[slot.id] = el;
                     }}
                     type="file"
-                    accept="audio/*"
+                    accept="audio/*,video/*,.mp3,.wav,.m4a,.ogg,.mp4,.mov,.webm"
                     className="hidden"
                     onChange={(e) => {
                       const file = e.target.files?.[0];
@@ -534,11 +929,11 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
                     type="button"
                     disabled={Boolean(recordingSlot) || isBusy}
                     onClick={() => fileInputsRef.current[slot.id]?.click()}
-                    className="h-8 px-2.5 rounded-lg bg-[#E6ECF2] hover:bg-[#D5DFE9] border border-[#BDCAD7] disabled:opacity-45 text-xs font-semibold text-[#17212E] flex items-center justify-center gap-1 cursor-pointer transition-colors"
-                    title="Importer un fichier audio (touche I)"
+                    className="h-8 px-2 rounded-lg bg-[#E6ECF2] hover:bg-[#D5DFE9] border border-[#BDCAD7] disabled:opacity-45 text-xs font-semibold text-[#17212E] flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                    title="Importer un fichier audio ou extraire le son d'une vidéo / capture d'écran (touche I)"
                   >
                     <Upload className="w-3.5 h-3.5 text-[#0284C7]" />
-                    <span>Fichier</span>
+                    <span>Vidéo/Audio</span>
                     <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155]">
                       I
                     </kbd>
@@ -554,6 +949,17 @@ export const SampleStudioModal: React.FC<SampleStudioModalProps> = ({
                       >
                         <Play className="w-3.5 h-3.5 fill-current" />
                       </button>
+                      {getSampleBlob && (
+                        <button
+                          type="button"
+                          disabled={Boolean(recordingSlot) || isBusy}
+                          onClick={() => void handleOpenTrimmerForExisting(slot.id)}
+                          title="Découper le début ou la fin de cet extrait"
+                          className="h-8 w-8 rounded-lg bg-[#E6ECF2] hover:bg-[#FCE7F3] border border-[#BDCAD7] hover:border-[#EC4899] text-[#475569] hover:text-[#BE185D] flex items-center justify-center cursor-pointer shrink-0"
+                        >
+                          <Scissors className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onDeleteSample(slot.id)}

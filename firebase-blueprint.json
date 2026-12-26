@@ -1,0 +1,258 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private KlaSynth studio profile owning synced workspace and songs (no PII stored in Firestore).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Studio display name."
+        },
+        "lastDevice": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Last active device label (Ordinateur / Téléphone)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-update timestamp."
+        }
+      },
+      "required": ["ownerId", "displayName", "lastDevice", "createdAt", "updatedAt"]
+    },
+    "WorkspaceState": {
+      "title": "WorkspaceState",
+      "description": "Live active KlaSynth session synchronized between computer and phone.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "songName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Title of the active song/loop."
+        },
+        "scaleId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Musical scale identifier."
+        },
+        "bpm": {
+          "type": "number",
+          "description": "Tempo in BPM (60-165)."
+        },
+        "reverb": {
+          "type": "number",
+          "description": "Master reverb level (0-100)."
+        },
+        "filter": {
+          "type": "number",
+          "description": "Master filter cutoff percentage (0-100)."
+        },
+        "quickSlots": {
+          "type": "array",
+          "description": "6 quick-access instrument IDs."
+        },
+        "trackVolumes": {
+          "type": "object",
+          "description": "Map of instrument IDs to volume percentages (0-100)."
+        },
+        "trackFx": {
+          "type": "object",
+          "description": "Map of instrument IDs to per-track FX settings."
+        },
+        "chainSections": {
+          "type": "boolean",
+          "description": "Whether sections A->D chain during playback."
+        },
+        "events": {
+          "type": "array",
+          "description": "Native list of looper note event maps (max 512)."
+        },
+        "deviceLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Device label that pushed this revision."
+        },
+        "clientRev": {
+          "type": "number",
+          "description": "Monotonic revision number for loop-free live sync."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "songName",
+        "scaleId",
+        "bpm",
+        "reverb",
+        "filter",
+        "quickSlots",
+        "trackVolumes",
+        "trackFx",
+        "chainSections",
+        "events",
+        "deviceLabel",
+        "clientRev",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudSong": {
+      "title": "CloudSong",
+      "description": "Saved KlaSynth song synced across all user devices.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "songId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique song document ID."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Song title."
+        },
+        "scaleId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Musical scale identifier."
+        },
+        "bpm": {
+          "type": "number",
+          "description": "Tempo in BPM (60-165)."
+        },
+        "reverb": {
+          "type": "number",
+          "description": "Master reverb level (0-100)."
+        },
+        "filter": {
+          "type": "number",
+          "description": "Master filter level (0-100)."
+        },
+        "quickSlots": {
+          "type": "array",
+          "description": "6 quick-access instrument IDs."
+        },
+        "trackVolumes": {
+          "type": "object",
+          "description": "Map of instrument IDs to volume levels."
+        },
+        "trackFx": {
+          "type": "object",
+          "description": "Map of instrument IDs to per-track FX settings."
+        },
+        "chainSections": {
+          "type": "boolean",
+          "description": "Whether sections A->D chain during playback."
+        },
+        "events": {
+          "type": "array",
+          "description": "Native list of looper note event maps (max 512)."
+        },
+        "deviceLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Device that saved this song."
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "description": "Client millisecond timestamp for sorting."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "songId",
+        "name",
+        "scaleId",
+        "bpm",
+        "reverb",
+        "filter",
+        "quickSlots",
+        "trackVolumes",
+        "trackFx",
+        "chainSections",
+        "events",
+        "deviceLabel",
+        "updatedAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Root user studio profile document."
+    },
+    "/users/{userId}/workspace/{workspaceId}": {
+      "schema": {
+        "$ref": "#/entities/WorkspaceState"
+      },
+      "description": "Live active session synchronized between computer and phone (document ID: current)."
+    },
+    "/users/{userId}/songs/{songId}": {
+      "schema": {
+        "$ref": "#/entities/CloudSong"
+      },
+      "description": "Saved KlaSynth songs library synchronized across devices."
+    }
+  }
+}

@@ -59,6 +59,7 @@ export const KeyboardGuideModal: React.FC<KeyboardGuideModalProps> = ({
   const kFilR = getKeyLabel('Quote', layout);
   const kLane = getKeyLabel('KeyM', layout);
   const kSlash = getKeyLabel('Slash', layout);
+  const kChain = getKeyLabel('Backslash', layout);
   const kBackquote = getKeyLabel('Backquote', layout);
   const kAddMidi = getKeyLabel('KeyA', layout);
 
@@ -117,7 +118,7 @@ export const KeyboardGuideModal: React.FC<KeyboardGuideModalProps> = ({
                 Guide complet KlaSynth à télécharger
               </div>
               <p className="text-[11px] text-[#1E3A5F] leading-snug mt-0.5">
-                Toutes les touches clavier, Volume &amp; Effets par instrument, Techno Boum-Boum, Studio Micro pro et 6 exemples de morceaux pas à pas.
+                Toutes les touches clavier, Version Ordinateur + Synchro Tél↔PC sans Google, Écran rétro Pocket Story, Mode Pas à pas, Sections A–D, extraire un bruit YouTube, Volume &amp; Effets et 6 morceaux pas à pas.
               </p>
             </div>
           </div>
@@ -159,7 +160,7 @@ export const KeyboardGuideModal: React.FC<KeyboardGuideModalProps> = ({
                 Mélodie / Batterie / Techno / Bruitages
               </span>
               <span className="block text-[10px] text-[#475569]">
-                Appui court = note courte · Appui long = note tenue
+                Appui bref = note très brève (dont Stylophone) · Appui long = note tenue
               </span>
             </div>
             <div className="flex items-center gap-1">
@@ -195,7 +196,7 @@ export const KeyboardGuideModal: React.FC<KeyboardGuideModalProps> = ({
             </div>
             <div className="bg-[#EFF3F7] border border-[#C2CFD9] rounded-lg p-2">
               <div className="font-mono-tabular text-xs font-bold text-[#059669]">9</div>
-              <div className="text-[11px] text-[#475569]">Morceaux &amp; Export WAV</div>
+              <div className="text-[11px] text-[#475569]">Morceaux &amp; WAV (1× à 8×)</div>
             </div>
             <div className="bg-[#EFF3F7] border border-[#C2CFD9] rounded-lg p-2">
               <div className="font-mono-tabular text-xs font-bold text-[#0284C7]">0</div>
@@ -203,7 +204,7 @@ export const KeyboardGuideModal: React.FC<KeyboardGuideModalProps> = ({
             </div>
             <div className="bg-[#EFF3F7] border border-[#C2CFD9] rounded-lg p-2">
               <div className="font-mono-tabular text-xs font-bold text-[#EC4899]">{kMinus}</div>
-              <div className="text-[11px] text-[#475569]">Studio Micro &amp; 7 effets</div>
+              <div className="text-[11px] text-[#475569]">Micro · Vidéo/Audio · Découpe</div>
             </div>
             <div className="bg-[#EFF3F7] border border-[#C2CFD9] rounded-lg p-2">
               <div className="font-mono-tabular text-xs font-bold text-[#7C3AED]">{kSlash} · Shift+↓↑</div>
@@ -218,27 +219,35 @@ export const KeyboardGuideModal: React.FC<KeyboardGuideModalProps> = ({
           </div>
         </div>
 
-        {/* Section 3 : Transport, Boucle & Effets */}
+        {/* Section 3 : Transport, Sections A/B/C/D, Boucle & Effets */}
         <div className="mt-3">
           <div className="text-[11px] font-bold text-[#334155] mb-1.5">
-            Transport, Boucle 16 temps &amp; Effets en direct
+            Transport, Mode Sections (A / B / C / D), Boucle 16 temps &amp; Effets
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-            <div className="bg-[#EFF3F7] border border-[#C2CFD9] rounded-lg p-2">
-              <div className="font-mono-tabular text-xs font-bold text-[#059669]">Espace</div>
-              <div className="text-[11px] text-[#475569]">Lecture / Pause</div>
+            <div className="bg-[#E1ECD4] border border-[#7C9A6E] rounded-lg p-2">
+              <div className="font-mono-tabular text-xs font-bold text-[#1B2518]">Espace · Shift+L</div>
+              <div className="text-[11px] text-[#2B4223]">Lecture + Écran Pocket LCD</div>
             </div>
             <div className="bg-[#EFF3F7] border border-[#C2CFD9] rounded-lg p-2">
               <div className="font-mono-tabular text-xs font-bold text-[#DC2626]">Entrée</div>
-              <div className="text-[11px] text-[#475569]">Enregistrer (Rec)</div>
+              <div className="text-[11px] text-[#475569]">Rec direct · Shift+↵ Pas à pas</div>
             </div>
-            <div className="bg-[#EFF3F7] border border-[#C2CFD9] rounded-lg p-2">
-              <div className="font-mono-tabular text-xs font-bold text-[#17212E]">C · V · N</div>
-              <div className="text-[11px] text-[#475569]">Métronome · Arpège · Muet</div>
+            <div className="bg-[#FEF3C7] border border-[#F59E0B]/70 rounded-lg p-2">
+              <div className="font-mono-tabular text-xs font-bold text-[#92400E]">
+                Shift+{kLane} · Shift+Esp
+              </div>
+              <div className="text-[11px] text-[#78350F]">Durée ¼–4t · Silence (Pas à pas)</div>
+            </div>
+            <div className="bg-[#E0F2FE] border border-[#0284C7]/60 rounded-lg p-2">
+              <div className="font-mono-tabular text-xs font-bold text-[#0C4A6E]">
+                Shift+←→ · {kChain} · Shift+C
+              </div>
+              <div className="text-[11px] text-[#1E3A5F]">Sections A–D · A→D · Copier</div>
             </div>
             <div className="bg-[#EFF3F7] border border-[#C2CFD9] rounded-lg p-2">
               <div className="font-mono-tabular text-xs font-bold text-[#17212E]">B · ⌫ · Suppr</div>
-              <div className="text-[11px] text-[#475569]">Annuler · Piste · Tout</div>
+              <div className="text-[11px] text-[#475569]">Annuler (+recul) · Piste · Sec</div>
             </div>
             <div className="bg-[#EFF3F7] border border-[#C2CFD9] rounded-lg p-2">
               <div className="font-mono-tabular text-xs font-bold text-[#17212E]">← → · L · {kLane}</div>
@@ -251,31 +260,48 @@ export const KeyboardGuideModal: React.FC<KeyboardGuideModalProps> = ({
               <div className="text-[11px] text-[#475569]">BPM · Réverbe · Filtre</div>
             </div>
             <div className="bg-[#EFF3F7] border border-[#C2CFD9] rounded-lg p-2">
-              <div className="font-mono-tabular text-xs font-bold text-[#17212E]">U · I · O · P</div>
-              <div className="text-[11px] text-[#475569]">Haché · Montée · Stylo</div>
-            </div>
-            <div className="bg-[#EFF3F7] border border-[#C2CFD9] rounded-lg p-2">
               <div className="font-mono-tabular text-xs font-bold text-[#17212E]">
-                {octaveKeys[0]} · {octaveKeys[1]} · Échap
+                C · V · N · {octaveKeys[0]}/{octaveKeys[1]}
               </div>
-              <div className="text-[11px] text-[#475569]">Octave −/+ · Tout stopper</div>
+              <div className="text-[11px] text-[#475569]">Clic · Arpège · Muet · Oct</div>
             </div>
           </div>
         </div>
 
-        {/* Section 4 : Édition MIDI 100% Clavier */}
-        <div className="mt-3 bg-[#EFF3F7] border border-[#C2CFD9] rounded-xl p-3">
+        {/* Section 4 : Écran rétro Pocket Operator & Édition MIDI */}
+        <div className="mt-3 bg-[#E1ECD4] border border-[#7C9A6E] rounded-xl p-3">
+          <div className="text-xs font-bold text-[#1B2518] mb-1">
+            Écran rétro Pocket Operator — Histoire musicale (s&apos;ouvre à la lecture · bouton LCD ou Shift+L) :
+          </div>
+          <div className="text-[11px] text-[#2B4223] leading-relaxed">
+            Chaque musique crée <strong>sa propre histoire animée</strong> (toujours la même quand vous la réécoutez !) qui <strong>grandit et change selon ce qui se passe dans le morceau</strong> : calme ou rapide, batterie, Techno, accords, mélodies, bruitages (bulles BD) et chapitres A→B→C→D (rencontre d&apos;un ami, fusée, OVNI &amp; vache, Boss Boombox, pluie de pizzas, feu d&apos;artifice…). Contrôles :{' '}
+            <strong>← / →</strong> essayer un autre héros · <strong>R</strong> héros auto du morceau ·{' '}
+            <strong>Espace</strong> arrêter · <strong>Échap</strong> revenir au synthé sans couper le son.
+          </div>
+        </div>
+
+        <div className="mt-2.5 bg-[#E0F2FE] border border-[#0284C7]/60 rounded-xl p-3">
+          <div className="text-xs font-bold text-[#0C4A6E] mb-1">
+            Version Ordinateur &amp; Synchronisation Téléphone ↔ PC (bouton Sync ou Shift+S) :
+          </div>
+          <div className="text-[11px] text-[#1E3A5F] leading-relaxed">
+            Sur ordinateur (Windows / Mac / Linux), KlaSynth affiche le <strong>Panneau Studio PC</strong> (mixeur direct 6 pistes, morceaux en 1 clic et synchro) et peut s&apos;installer en vraie appli via <strong>Appli PC</strong>. Pour passer du téléphone à l&apos;ordinateur <strong>sans connexion Google</strong>, créez un simple compte <strong>E-mail + Mot de passe</strong> dans <strong>Sync</strong> (ou utilisez le transfert hors ligne par fichier <strong>.klasynth</strong>).
+          </div>
+        </div>
+
+        <div className="mt-2.5 bg-[#EFF3F7] border border-[#C2CFD9] rounded-xl p-3">
           <div className="text-xs font-bold text-[#17212E] mb-1">
-            En Mode MIDI (touche Tab) — Tout modifier au clavier :
+            En Mode MIDI (touche Tab) — Tout modifier au clavier (par section A / B / C / D) :
           </div>
           <div className="text-[11px] text-[#334155] leading-relaxed">
-            <strong>← → ↑ ↓</strong> déplacer le curseur sur la grille ·{' '}
+            <strong>← → ↑ ↓</strong> déplacer le curseur ·{' '}
             <strong>{kAddMidi}</strong> ajouter/choisir une note ·{' '}
-            <strong>J / L</strong> (ou Shift+←→) déplacer plus tôt / plus tard ·{' '}
-            <strong>K / I</strong> (ou Shift+↓↑) changer la note (grave/aigu) ·{' '}
-            <strong>D</strong> durée · <strong>F</strong> écouter ·{' '}
+            <strong>J / L</strong> (ou Shift+←→) plus tôt / plus tard ·{' '}
+            <strong>K / I</strong> (ou Shift+↓↑) grave / aigu ·{' '}
+            <strong>D</strong> durée (de Très brève à Très longue) · <strong>F</strong> écouter ·{' '}
             <strong>G</strong> copier · <strong>Suppr</strong> supprimer ·{' '}
-            <strong>V</strong> basculer Toutes les pistes ↔ Grille des notes.
+            <strong>{kChain}</strong> enchaîner A→D · <strong>Shift+C</strong> copier section ·{' '}
+            <strong>V</strong> Toutes les pistes ↔ Grille.
           </div>
         </div>
       </div>

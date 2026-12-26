@@ -123,8 +123,9 @@ class KlaSynthAudioEngine {
   // Track currently held live notes per key code so ALL melodic voices hold while pressed and stop on release
   private heldNotes = new Map<
     string,
-    { instrument: InstrumentId; notes: string[]; fallback: 'none' | 'pluck' | 'sustain' }
+    { instrument: InstrumentId; notes: string[]; fallback: 'none' | 'pluck' | 'sustain'; attackTime: number }
   >();
+  private lastStyloMonoAttackTime = 0;
 
   // WAV capture state
   private captureNode: ScriptProcessorNode | null = null;
@@ -331,23 +332,23 @@ class KlaSynthAudioEngine {
 
     this.styloMono = new Tone.MonoSynth({
       oscillator: { type: 'sawtooth' },
-      envelope: { attack: 0.005, decay: 0.05, sustain: 0.88, release: 0.035 },
+      envelope: { attack: 0.002, decay: 0.001, sustain: 1.0, release: 0.008 },
       filter: { type: 'lowpass', frequency: 3200, Q: 1.8 },
       filterEnvelope: {
-        attack: 0.004,
-        decay: 0.08,
-        sustain: 0.9,
-        release: 0.035,
-        baseFrequency: 1200,
-        octaves: 1.5,
+        attack: 0.002,
+        decay: 0.006,
+        sustain: 0.95,
+        release: 0.008,
+        baseFrequency: 1400,
+        octaves: 1.4,
       },
-      portamento: 0.075,
+      portamento: 0.055,
     }).connect(this.styloVibrato);
     this.styloMono.volume.value = -8;
 
     this.styloPoly = new Tone.PolySynth(Tone.Synth, {
       oscillator: { type: 'sawtooth' },
-      envelope: { attack: 0.008, decay: 0.1, sustain: 0.72, release: 0.055 },
+      envelope: { attack: 0.003, decay: 0.004, sustain: 0.92, release: 0.012 },
     }).connect(this.styloVibrato);
     this.styloPoly.volume.value = -13;
 
@@ -890,7 +891,7 @@ class KlaSynthAudioEngine {
     const targetNote = applyOffset ? this.applyInstrumentOctave(instrument, note) : note;
 
     if (instrument === 'stylophone') {
-      this.styloMono?.triggerAttackRelease(targetNote, duration, t, velocity);
+      this.styloPoly?.triggerAttackRelease(targetNote, duration, t, velocity * 0.9);
       return;
     }
 
@@ -916,31 +917,54 @@ class KlaSynthAudioEngine {
   ): string {
     if (!this.graphReady) this.initMasterGraph();
     this.loadInstrument(instrument);
-    const now = Tone.now();
+    // Use Tone.immediate() (zero 100ms lookAhead) so brief staccato taps start and stop crisply
+    const now = Tone.immediate();
     const cfg = getInstrumentById(instrument);
     const targetNote = this.applyInstrumentOctave(instrument, note);
 
     this.releaseLiveKey(keyId);
 
     if (instrument === 'stylophone') {
-      this.styloMono?.triggerAttack(targetNote, now, velocity);
-      this.heldNotes.set(keyId, { instrument, notes: [targetNote], fallback: 'none' });
+      const attackAt = Math.max(now, this.lastStyloMonoAttackTime + 0.002);
+      this.lastStyloMonoAttackTime = attackAt;
+      this.styloMono?.triggerAttack(targetNote, attackAt, velocity);
+      this.heldNotes.set(keyId, {
+        instrument,
+        notes: [targetNote],
+        fallback: 'none',
+        attackTime: attackAt,
+      });
       return targetNote;
     }
 
     const sampler = this.samplers.get(instrument);
     if (sampler && sampler.loaded) {
       sampler.triggerAttack(targetNote, now, velocity);
-      this.heldNotes.set(keyId, { instrument, notes: [targetNote], fallback: 'none' });
+      this.heldNotes.set(keyId, {
+        instrument,
+        notes: [targetNote],
+        fallback: 'none',
+        attackTime: now,
+      });
       return targetNote;
     }
 
     if (cfg.sustained) {
       this.fallbackSustain?.triggerAttack(targetNote, now, velocity * 0.7);
-      this.heldNotes.set(keyId, { instrument, notes: [targetNote], fallback: 'sustain' });
+      this.heldNotes.set(keyId, {
+        instrument,
+        notes: [targetNote],
+        fallback: 'sustain',
+        attackTime: now,
+      });
     } else {
       this.fallbackPluck?.triggerAttack(targetNote, now, velocity * 0.75);
-      this.heldNotes.set(keyId, { instrument, notes: [targetNote], fallback: 'pluck' });
+      this.heldNotes.set(keyId, {
+        instrument,
+        notes: [targetNote],
+        fallback: 'pluck',
+        attackTime: now,
+      });
     }
     return targetNote;
   }
@@ -953,7 +977,7 @@ class KlaSynthAudioEngine {
   ): string[] {
     if (!this.graphReady) this.initMasterGraph();
     this.loadInstrument(instrument);
-    const now = Tone.now();
+    const now = Tone.immediate();
     const cfg = getInstrumentById(instrument);
     const targetNotes = notes.map((n) => this.applyInstrumentOctave(instrument, n));
 
@@ -961,7 +985,12 @@ class KlaSynthAudioEngine {
 
     if (instrument === 'stylophone') {
       this.styloPoly?.triggerAttack(targetNotes, now, velocity * 0.75);
-      this.heldNotes.set(keyId, { instrument, notes: targetNotes, fallback: 'none' });
+      this.heldNotes.set(keyId, {
+        instrument,
+        notes: targetNotes,
+        fallback: 'none',
+        attackTime: now,
+      });
       return targetNotes;
     }
 
@@ -971,16 +1000,31 @@ class KlaSynthAudioEngine {
       targetNotes.forEach((n, i) =>
         sampler.triggerAttack(n, now + i * strum, Math.max(0.58, velocity - i * 0.03))
       );
-      this.heldNotes.set(keyId, { instrument, notes: targetNotes, fallback: 'none' });
+      this.heldNotes.set(keyId, {
+        instrument,
+        notes: targetNotes,
+        fallback: 'none',
+        attackTime: now + targetNotes.length * strum,
+      });
       return targetNotes;
     }
 
     if (cfg.sustained) {
       this.fallbackSustain?.triggerAttack(targetNotes, now, velocity * 0.65);
-      this.heldNotes.set(keyId, { instrument, notes: targetNotes, fallback: 'sustain' });
+      this.heldNotes.set(keyId, {
+        instrument,
+        notes: targetNotes,
+        fallback: 'sustain',
+        attackTime: now,
+      });
     } else {
       this.fallbackPluck?.triggerAttack(targetNotes, now, velocity * 0.7);
-      this.heldNotes.set(keyId, { instrument, notes: targetNotes, fallback: 'pluck' });
+      this.heldNotes.set(keyId, {
+        instrument,
+        notes: targetNotes,
+        fallback: 'pluck',
+        attackTime: now,
+      });
     }
     return targetNotes;
   }
@@ -990,40 +1034,43 @@ class KlaSynthAudioEngine {
     if (!held) return;
     this.heldNotes.delete(keyId);
 
-    const now = Tone.now();
+    // Guarantee releaseAt is strictly after attackTime so ultra-short taps are NEVER dropped by WebAudio
+    const releaseAt = Math.max(Tone.immediate(), held.attackTime + 0.008);
+
     if (held.instrument === 'stylophone') {
       if (held.notes.length === 1) {
         const remainingMono = Array.from(this.heldNotes.values()).filter(
           (h) => h.instrument === 'stylophone' && h.notes.length === 1
         );
         if (remainingMono.length === 0) {
-          this.styloMono?.triggerRelease(now);
+          const monoRelease = Math.max(releaseAt, this.lastStyloMonoAttackTime + 0.008);
+          this.styloMono?.triggerRelease(monoRelease);
         } else {
           const prevNote = remainingMono[remainingMono.length - 1].notes[0];
-          this.styloMono?.setNote(prevNote, now);
+          this.styloMono?.setNote(prevNote, releaseAt);
         }
       }
       if (held.notes.length > 1) {
-        this.styloPoly?.triggerRelease(held.notes, now);
+        this.styloPoly?.triggerRelease(held.notes, releaseAt);
       }
       return;
     }
 
     if (held.fallback === 'sustain') {
-      this.fallbackSustain?.triggerRelease(held.notes, now);
+      this.fallbackSustain?.triggerRelease(held.notes, releaseAt);
       return;
     }
     if (held.fallback === 'pluck') {
-      this.fallbackPluck?.triggerRelease(held.notes, now);
+      this.fallbackPluck?.triggerRelease(held.notes, releaseAt);
       return;
     }
 
     const sampler = this.samplers.get(held.instrument);
     if (sampler && sampler.loaded) {
-      sampler.triggerRelease(held.notes, now);
+      sampler.triggerRelease(held.notes, releaseAt);
     }
-    this.fallbackSustain?.triggerRelease(held.notes, now);
-    this.fallbackPluck?.triggerRelease(held.notes, now);
+    this.fallbackSustain?.triggerRelease(held.notes, releaseAt);
+    this.fallbackPluck?.triggerRelease(held.notes, releaseAt);
   }
 
   public releaseAllLive(): void {
@@ -1031,7 +1078,7 @@ class KlaSynthAudioEngine {
       this.releaseLiveKey(keyId);
     }
     try {
-      const now = Tone.now();
+      const now = Math.max(Tone.immediate(), this.lastStyloMonoAttackTime + 0.008);
       this.styloMono?.triggerRelease(now);
       this.styloPoly?.releaseAll(now);
     } catch {

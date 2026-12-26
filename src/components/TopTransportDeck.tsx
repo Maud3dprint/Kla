@@ -1,16 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Circle,
+  Cloud,
   Disc3,
   FolderOpen,
   Grid2x2,
   HelpCircle,
   Keyboard,
+  Loader2,
   Mic,
+  PanelRight,
   Pause,
   Piano,
   Play,
   Sliders,
+  Tv,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -48,6 +52,13 @@ interface TopTransportDeckProps {
   onOpenMixer: () => void;
   onOpenSampleStudio: () => void;
   onOpenGuide: () => void;
+  onOpenPocketLcd: () => void;
+  onOpenCloudSync: () => void;
+  isCloudConnected: boolean;
+  isCloudSyncing: boolean;
+  hasPendingRemoteSync: boolean;
+  desktopSidebarOpen: boolean;
+  onToggleDesktopSidebar: () => void;
   customSampleCount: number;
 }
 
@@ -73,6 +84,13 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
   onOpenMixer,
   onOpenSampleStudio,
   onOpenGuide,
+  onOpenPocketLcd,
+  onOpenCloudSync,
+  isCloudConnected,
+  isCloudSyncing,
+  hasPendingRemoteSync,
+  desktopSidebarOpen,
+  onToggleDesktopSidebar,
   customSampleCount,
 }) => {
   const [presetCursor, setPresetCursor] = useState(0);
@@ -412,8 +430,18 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
         />
       </div>
 
-      {/* Zone Droite : Lecture (Esp), Rec (↵), Métronome (C), Clavier, Installer, Aide (=) */}
+      {/* Zone Droite : LCD, Lecture (Esp), Rec (↵), Métronome (C), Clavier, Installer, Aide (=) */}
       <div className="flex items-center gap-1 shrink-0">
+        <button
+          type="button"
+          onClick={onOpenPocketLcd}
+          title="Écran rétro Pocket Operator : votre musique raconte une histoire qui grandit avec vos notes (Shift + L)"
+          className="flex items-center gap-0.5 h-8 [@media(max-height:540px)]:h-6 px-1.5 rounded-md bg-[#E1ECD4] hover:bg-[#D1E2BD] border border-[#7C9A6E] text-xs font-bold text-[#1B2518] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Tv className="w-3.5 h-3.5 [@media(max-height:540px)]:w-3 [@media(max-height:540px)]:h-3 text-[#2B4223]" />
+          <span className="text-[10px] font-mono-tabular">LCD</span>
+        </button>
+
         <button
           type="button"
           onClick={onTogglePlay}
@@ -502,6 +530,54 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
           <span className="hidden [@media(max-height:540px)]:inline">
             {keyboardLayout === 'qwerty' ? 'QW' : 'AZ'}
           </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenCloudSync}
+          title={
+            isCloudConnected
+              ? 'Synchronisation PC ↔ Téléphone active (Shift + S)'
+              : 'Connecter votre ordinateur et votre téléphone sans Google (Shift + S)'
+          }
+          className={`relative flex items-center gap-1 h-8 [@media(max-height:540px)]:h-6 px-1.5 rounded-md border text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            hasPendingRemoteSync
+              ? 'bg-[#059669] border-[#047857] text-white'
+              : isCloudConnected
+                ? 'bg-[#E0F2FE] hover:bg-[#BAE6FD] border-[#0284C7]/60 text-[#0369A1]'
+                : 'bg-[#EFF3F7] hover:bg-[#DFE7EF] border-[#BDCAD7] text-[#17212E]'
+          }`}
+        >
+          {isCloudSyncing ? (
+            <Loader2 className="w-3.5 h-3.5 [@media(max-height:540px)]:w-3 [@media(max-height:540px)]:h-3 animate-spin" />
+          ) : (
+            <Cloud className="w-3.5 h-3.5 [@media(max-height:540px)]:w-3 [@media(max-height:540px)]:h-3" />
+          )}
+          <span className="hidden lg:inline landscape-hide">Sync</span>
+          {isCloudConnected && !hasPendingRemoteSync && (
+            <span
+              className="w-1.5 h-1.5 rounded-full bg-[#059669] shrink-0"
+              aria-hidden="true"
+            />
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={onToggleDesktopSidebar}
+          title={
+            desktopSidebarOpen
+              ? 'Masquer le panneau latéral Studio PC'
+              : 'Afficher le panneau latéral Studio PC (Mixeur + Morceaux + Sync)'
+          }
+          className={`hidden xl:flex [@media(max-height:540px)]:hidden items-center gap-1 h-8 px-2 rounded-md border text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            desktopSidebarOpen
+              ? 'bg-[#17212E] border-[#17212E] text-white'
+              : 'bg-[#EFF3F7] hover:bg-[#DFE7EF] border-[#BDCAD7] text-[#17212E]'
+          }`}
+        >
+          <PanelRight className="w-3.5 h-3.5" />
+          <span>Studio</span>
         </button>
 
         <PWAInstallButton />

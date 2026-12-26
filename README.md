@@ -1,17 +1,21 @@
-# KlaSynth — Synthétiseur & Looper Bluetooth (Android APK & PWA)
+# KlaSynth — Studio Musical PC & Téléphone (Android APK, PWA & Synchro Cloud)
 
-Application musicale gratuite en mode paysage pour clavier Bluetooth : 29 vrais instruments (chacun avec sa propre couleur unique), looper 16 temps, vue MIDI modifiable, studio de bruitages au micro, mixeur de volumes, arpégiateur, guide complet téléchargeable et export audio WAV.
+Application musicale gratuite pour **Ordinateur (Windows / Mac / Linux)** et **Téléphone Android** : 30 vrais instruments, looper 16 temps + Sections A–D, Mode Pas à pas, vue MIDI modifiable, bruitages micro / vidéo, écran rétro Pocket Operator Story, export audio WAV et **synchronisation PC ↔ Téléphone par E-mail + Mot de passe** (sans connexion Google).
 
-## Option 1 (la plus simple) : Télécharger directement le fichier `.APK` sur Android
+## 1. Sur Ordinateur (Windows / Mac / Linux)
 
-À chaque mise à jour sur GitHub, le workflow **Générer l'APK Android KlaSynth** fabrique automatiquement votre vrai fichier Android `.apk` (plein écran paysage, icône KlaSynth, micro activé) en ~2 minutes :
+1. Ouvrez l'adresse HTTPS de KlaSynth (GitHub Pages ou lien partagé) dans **Chrome** ou **Edge**.
+2. Cliquez sur **Appli PC** en haut à droite (ou l'icône d'installation dans la barre d'adresse) pour l'installer sur votre bureau/barre des tâches comme un vrai logiciel studio.
+3. Sur grand écran, profitez du **Panneau Studio PC** à droite (Mixeur 6 pistes en direct, bibliothèque de morceaux et synchro téléphone).
 
-1. Sur votre dépôt GitHub, ouvrez l'onglet **Releases** (à droite, ou dans le menu du dépôt sur l'appli GitHub mobile).
-2. Ouvrez **KlaSynth Android (.APK)** et appuyez sur **`KlaSynth-Android.apk`** pour le télécharger.
-3. Ouvrez le fichier téléchargé sur votre téléphone Android (autorisez « Sources inconnues / Installer des applications inconnues » si Android le demande) → **Installer**.
+## 2. Sur Téléphone Android (fichier `.APK` ou PWA)
 
-## Option 2 : Installer via GitHub Pages (sans APK)
+- **Via `.APK` (GitHub Releases)** : ouvrez l'onglet **Releases** → **KlaSynth Android (.APK)** → téléchargez **`KlaSynth-Android.apk`** et installez-le.
+- **Via GitHub Pages (PWA)** : ouvrez le lien HTTPS dans Chrome sur Android → appuyez sur **Installer**.
 
-1. Sur GitHub, ouvrez **Settings** → **Pages** → choisissez **Source : GitHub Actions**.
-2. Une fois le workflow **Déployer KlaSynth sur GitHub Pages** vert, ouvrez le lien HTTPS dans **Chrome sur Android**.
-3. Appuyez sur **Installer** pour placer l'icône KlaSynth sur votre écran d'accueil.
+## 3. Relier votre Téléphone et votre Ordinateur (sans connexion Google)
+
+1. Dans KlaSynth (PC ou Téléphone), cliquez sur **Sync** (`Shift + S`).
+2. Créez un compte avec votre **E-mail + Mot de passe** et cliquez sur le lien de confirmation reçu par e-mail.
+3. Connectez-vous avec le même E-mail et Mot de passe sur l'autre appareil : vos morceaux et votre session active passent automatiquement d'un appareil à l'autre.
+4. En dépannage ou hors ligne, vous pouvez aussi utiliser **Exporter / Importer fichier `.klasynth.json`** dans la même fenêtre.

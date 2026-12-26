@@ -1,0 +1,263 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Phase 3: Hardened Global Primitives ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function hasValidParentUser(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId)) &&
+        get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+    }
+
+    function isValidQuickSlots(slots) {
+      return slots is list &&
+        slots.size() == 6 &&
+        slots[0] is string && slots[0].size() >= 1 && slots[0].size() <= 32;
+    }
+
+    function isValidEventsList(events) {
+      return events is list &&
+        events.size() <= 512 &&
+        (events.size() == 0 || events[0] is map);
+    }
+
+    function isValidTrackVolumes(volumes) {
+      return volumes is map && volumes.size() <= 35;
+    }
+
+    function isValidTrackFx(fxMap) {
+      return fxMap is map && fxMap.size() <= 35;
+    }
+
+    function isValidScaleId(scaleId) {
+      return scaleId is string &&
+        scaleId.size() >= 1 &&
+        scaleId.size() <= 40 &&
+        scaleId.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // ---- Validation Blueprints (Anti-Update-Gap) ----
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'lastDevice', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'displayName', 'lastDevice', 'createdAt', 'updatedAt']) &&
+        data.ownerId is string &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 64 &&
+        data.lastDevice is string &&
+        data.lastDevice.size() >= 1 &&
+        data.lastDevice.size() <= 64 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceState(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'songName', 'scaleId', 'bpm', 'reverb', 'filter',
+          'quickSlots', 'trackVolumes', 'trackFx', 'chainSections',
+          'events', 'deviceLabel', 'clientRev', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'songName', 'scaleId', 'bpm', 'reverb', 'filter',
+          'quickSlots', 'trackVolumes', 'trackFx', 'chainSections',
+          'events', 'deviceLabel', 'clientRev', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId is string &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        data.songName is string &&
+        data.songName.size() >= 1 &&
+        data.songName.size() <= 100 &&
+        isValidScaleId(data.scaleId) &&
+        data.bpm is number && data.bpm >= 60 && data.bpm <= 165 &&
+        data.reverb is number && data.reverb >= 0 && data.reverb <= 100 &&
+        data.filter is number && data.filter >= 0 && data.filter <= 100 &&
+        isValidQuickSlots(data.quickSlots) &&
+        isValidTrackVolumes(data.trackVolumes) &&
+        isValidTrackFx(data.trackFx) &&
+        data.chainSections is bool &&
+        isValidEventsList(data.events) &&
+        data.deviceLabel is string &&
+        data.deviceLabel.size() >= 1 &&
+        data.deviceLabel.size() <= 64 &&
+        data.clientRev is number && data.clientRev >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCloudSong(data, userId, songId) {
+      return data.keys().hasAll([
+          'ownerId', 'songId', 'name', 'scaleId', 'bpm', 'reverb', 'filter',
+          'quickSlots', 'trackVolumes', 'trackFx', 'chainSections',
+          'events', 'deviceLabel', 'updatedAtMs', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'songId', 'name', 'scaleId', 'bpm', 'reverb', 'filter',
+          'quickSlots', 'trackVolumes', 'trackFx', 'chainSections',
+          'events', 'deviceLabel', 'updatedAtMs', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId is string &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        data.songId is string &&
+        isValidId(data.songId) &&
+        data.songId == songId &&
+        data.name is string &&
+        data.name.size() >= 1 &&
+        data.name.size() <= 100 &&
+        isValidScaleId(data.scaleId) &&
+        data.bpm is number && data.bpm >= 60 && data.bpm <= 165 &&
+        data.reverb is number && data.reverb >= 0 && data.reverb <= 100 &&
+        data.filter is number && data.filter >= 0 && data.filter <= 100 &&
+        isValidQuickSlots(data.quickSlots) &&
+        isValidTrackVolumes(data.trackVolumes) &&
+        isValidTrackFx(data.trackFx) &&
+        data.chainSections is bool &&
+        isValidEventsList(data.events) &&
+        data.deviceLabel is string &&
+        data.deviceLabel.size() >= 1 &&
+        data.deviceLabel.size() <= 64 &&
+        data.updatedAtMs is number && data.updatedAtMs >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ---- Collection 1: Private User Studio Profile ----
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'lastDevice', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // ---- Collection 2: Live Synced Workspace (PC <-> Phone) ----
+      match /workspace/{workspaceId} {
+        allow get: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(workspaceId) &&
+          workspaceId == 'current' &&
+          hasValidParentUser(userId);
+
+        allow list: if false;
+
+        allow create: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(workspaceId) &&
+          workspaceId == 'current' &&
+          isValidWorkspaceState(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          hasValidParentUser(userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(workspaceId) &&
+          workspaceId == 'current' &&
+          isValidWorkspaceState(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'songName', 'scaleId', 'bpm', 'reverb', 'filter',
+            'quickSlots', 'trackVolumes', 'trackFx', 'chainSections',
+            'events', 'deviceLabel', 'clientRev', 'updatedAt'
+          ]) &&
+          hasValidParentUser(userId);
+
+        allow delete: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(workspaceId) &&
+          workspaceId == 'current' &&
+          hasValidParentUser(userId);
+      }
+
+      // ---- Collection 3: Synced Cloud Songs Library ----
+      match /songs/{songId} {
+        allow get: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(songId) &&
+          (resource == null || resource.data.ownerId == request.auth.uid) &&
+          hasValidParentUser(userId);
+
+        allow list: if isOwner(userId) &&
+          isValidId(userId) &&
+          resource.data.ownerId == request.auth.uid &&
+          hasValidParentUser(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(songId) &&
+          isValidCloudSong(incoming(), userId, songId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          hasValidParentUser(userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(songId) &&
+          isValidCloudSong(incoming(), userId, songId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().songId == existing().songId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'scaleId', 'bpm', 'reverb', 'filter',
+            'quickSlots', 'trackVolumes', 'trackFx', 'chainSections',
+            'events', 'deviceLabel', 'updatedAtMs', 'updatedAt'
+          ]) &&
+          hasValidParentUser(userId);
+
+        allow delete: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(songId) &&
+          existing().ownerId == request.auth.uid &&
+          hasValidParentUser(userId);
+      }
+    }
+  }
+}
