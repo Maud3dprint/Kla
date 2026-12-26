@@ -380,7 +380,11 @@ export const MidiEditorView: React.FC<MidiEditorViewProps> = ({
       const target = e.target as HTMLElement | null;
       if (
         target &&
-        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')
+        (target.tagName === 'TEXTAREA' ||
+          (target.tagName === 'INPUT' &&
+            !['range', 'checkbox', 'radio', 'button', 'submit', 'color'].includes(
+              (target as HTMLInputElement).type
+            )))
       ) {
         return;
       }

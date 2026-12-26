@@ -12,7 +12,10 @@ import { encodeStereoPcmToWav } from '../utils/wavExport';
 
 export type SampleLoadState = 'idle' | 'loading' | 'ready' | 'fallback';
 export type SampleStatusMap = Record<InstrumentId, SampleLoadState>;
+export type AudioOutputMode = 'direct' | 'media';
 type StatusListener = (status: SampleStatusMap) => void;
+
+const AUDIO_OUTPUT_MODE_KEY = 'klasynth_audio_output_mode_v1';
 
 const MUSYNGKITE_BASE = 'https://gleitz.github.io/midi-js-soundfonts/MusyngKite/';
 
@@ -67,6 +70,20 @@ class KlaSynthAudioEngine {
   private masterReverb: Tone.Reverb | null = null;
   private masterLimiter: Tone.Limiter | null = null;
   private waveform: Tone.Waveform | null = null;
+  private metroBus: Tone.Gain | null = null;
+
+  // PC Compatibility audio output mode ('direct' WebAudio vs 'media' HTML <audio> stream like YouTube)
+  private outputMode: AudioOutputMode = (() => {
+    try {
+      const saved = localStorage.getItem(AUDIO_OUTPUT_MODE_KEY);
+      return saved === 'media' ? 'media' : 'direct';
+    } catch {
+      return 'direct';
+    }
+  })();
+  private mediaStreamDest: MediaStreamAudioDestinationNode | null = null;
+  private mediaAudioEl: HTMLAudioElement | null = null;
+  private audioSinkId = '';
 
   // Per-instrument independent FX & volume channels
   private trackChannels = new Map<
@@ -156,11 +173,196 @@ class KlaSynthAudioEngine {
   }
 
   public async ensureStarted(): Promise<void> {
-    if (Tone.getContext().state !== 'running') {
-      await Tone.start();
+    try {
+      if (Tone.getContext().state !== 'running') {
+        await Tone.start();
+      }
+      const rawCtx = Tone.getContext().rawContext as AudioContext | undefined;
+      if (rawCtx && rawCtx.state === 'suspended') {
+        await rawCtx.resume();
+      }
+    } catch {
+      // Ignore autoplay errors until next user gesture
     }
     if (!this.graphReady) {
       this.initMasterGraph();
+    }
+    if (this.outputMode === 'media' && this.mediaAudioEl && this.mediaAudioEl.paused) {
+      try {
+        await this.mediaAudioEl.play();
+      } catch {
+        // Ignore until next user gesture
+      }
+    }
+  }
+
+  public getOutputMode(): AudioOutputMode {
+    return this.outputMode;
+  }
+
+  public getAudioSinkId(): string {
+    return this.audioSinkId;
+  }
+
+  private applyOutputRouting(): void {
+    if (!this.masterLimiter || !this.metroBus) return;
+
+    try {
+      this.masterLimiter.disconnect(Tone.getDestination());
+    } catch {
+      // Ignore if not connected
+    }
+    try {
+      this.metroBus.disconnect(Tone.getDestination());
+    } catch {
+      // Ignore if not connected
+    }
+    if (this.mediaStreamDest) {
+      try {
+        Tone.disconnect(this.masterLimiter, this.mediaStreamDest);
+      } catch {
+        // Ignore
+      }
+      try {
+        Tone.disconnect(this.metroBus, this.mediaStreamDest);
+      } catch {
+        // Ignore
+      }
+    }
+
+    const rawCtx = Tone.getContext().rawContext as AudioContext & {
+      setSinkId?: (id: string) => Promise<void>;
+    };
+
+    if (this.outputMode === 'media') {
+      if (!this.mediaStreamDest && typeof rawCtx.createMediaStreamDestination === 'function') {
+        this.mediaStreamDest = rawCtx.createMediaStreamDestination();
+      }
+      if (this.mediaStreamDest) {
+        Tone.connect(this.masterLimiter, this.mediaStreamDest);
+        Tone.connect(this.metroBus, this.mediaStreamDest);
+
+        if (!this.mediaAudioEl && typeof document !== 'undefined') {
+          const el = document.createElement('audio');
+          el.autoplay = true;
+          el.volume = 1;
+          el.muted = false;
+          el.setAttribute('playsinline', 'true');
+          el.style.display = 'none';
+          document.body.appendChild(el);
+          this.mediaAudioEl = el;
+        }
+        if (this.mediaAudioEl) {
+          this.mediaAudioEl.srcObject = this.mediaStreamDest.stream;
+          if (this.audioSinkId) {
+            const sinkEl = this.mediaAudioEl as HTMLAudioElement & {
+              setSinkId?: (id: string) => Promise<void>;
+            };
+            if (typeof sinkEl.setSinkId === 'function') {
+              void sinkEl.setSinkId(this.audioSinkId).catch(() => {});
+            }
+          }
+          void this.mediaAudioEl.play().catch(() => {});
+        }
+        return;
+      }
+    }
+
+    if (this.mediaAudioEl) {
+      this.mediaAudioEl.pause();
+    }
+    this.masterLimiter.connect(Tone.getDestination());
+    this.metroBus.connect(Tone.getDestination());
+    if (this.audioSinkId && typeof rawCtx.setSinkId === 'function') {
+      void rawCtx.setSinkId(this.audioSinkId).catch(() => {});
+    }
+  }
+
+  public async setOutputMode(mode: AudioOutputMode): Promise<void> {
+    this.outputMode = mode;
+    try {
+      localStorage.setItem(AUDIO_OUTPUT_MODE_KEY, mode);
+    } catch {
+      // Ignore storage errors
+    }
+    await this.ensureStarted();
+    this.applyOutputRouting();
+    if (mode === 'media' && this.mediaAudioEl) {
+      try {
+        await this.mediaAudioEl.play();
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  public async setAudioSinkId(deviceId: string): Promise<boolean> {
+    this.audioSinkId = deviceId;
+    await this.ensureStarted();
+    let applied = false;
+
+    const rawCtx = Tone.getContext().rawContext as AudioContext & {
+      setSinkId?: (id: string) => Promise<void>;
+    };
+    if (typeof rawCtx.setSinkId === 'function') {
+      try {
+        await rawCtx.setSinkId(deviceId);
+        applied = true;
+      } catch {
+        // Ignore unsupported sink error
+      }
+    }
+    if (this.mediaAudioEl) {
+      const sinkEl = this.mediaAudioEl as HTMLAudioElement & {
+        setSinkId?: (id: string) => Promise<void>;
+      };
+      if (typeof sinkEl.setSinkId === 'function') {
+        try {
+          await sinkEl.setSinkId(deviceId);
+          applied = true;
+        } catch {
+          // Ignore
+        }
+      }
+    }
+    return applied;
+  }
+
+  public async playSynthTestChord(): Promise<void> {
+    await this.ensureStarted();
+    this.triggerChord('piano', ['C4', 'E4', 'G4', 'C5'], '2n', undefined, 0.9);
+  }
+
+  public async playDirectHtmlBeep(): Promise<boolean> {
+    try {
+      const sr = 44100;
+      const len = Math.round(sr * 0.35);
+      const buf = new Float32Array(len);
+      for (let i = 0; i < len; i++) {
+        const t = i / sr;
+        const env = Math.min(1, i / 400) * Math.exp(-t * 6.5);
+        buf[i] =
+          env *
+          0.35 *
+          (Math.sin(2 * Math.PI * 523.25 * t) +
+            0.6 * Math.sin(2 * Math.PI * 659.25 * t) +
+            0.5 * Math.sin(2 * Math.PI * 783.99 * t));
+      }
+      const wav = encodeStereoPcmToWav([buf], [buf], sr);
+      const url = URL.createObjectURL(wav);
+      const el = new Audio(url);
+      el.volume = 1;
+      if (this.audioSinkId) {
+        const sinkEl = el as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
+        if (typeof sinkEl.setSinkId === 'function') {
+          await sinkEl.setSinkId(this.audioSinkId).catch(() => {});
+        }
+      }
+      el.onended = () => URL.revokeObjectURL(url);
+      await el.play();
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -310,18 +512,21 @@ class KlaSynthAudioEngine {
       this.riseFilter,
       this.stutterGate,
       this.masterReverb,
-      this.masterLimiter,
-      this.waveform,
-      Tone.getDestination()
+      this.masterLimiter
     );
+    // Tap waveform in parallel so analysis can never interfere with main speaker output
+    this.masterLimiter.connect(this.waveform);
 
     // Crisp metronome click (bypasses masterLimiter so WAV export stays clean)
+    this.metroBus = new Tone.Gain(1);
     this.metroSynth = new Tone.MembraneSynth({
       pitchDecay: 0.008,
       octaves: 2,
       envelope: { attack: 0.001, decay: 0.045, sustain: 0, release: 0.02 },
-    }).toDestination();
+    }).connect(this.metroBus);
     this.metroSynth.volume.value = -10;
+
+    this.applyOutputRouting();
 
     // Stylophone authentic analog voice routed through its dedicated track gain
     const styloBus = this.getTrackGain('stylophone');

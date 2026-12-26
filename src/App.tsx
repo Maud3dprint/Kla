@@ -58,6 +58,7 @@ import { PerformanceKeyboardDeck } from './components/PerformanceKeyboardDeck';
 import { MidiEditorView } from './components/MidiEditorView';
 import { KeyboardGuideModal } from './components/KeyboardGuideModal';
 import { OnboardingTour, TOUR_STORAGE_KEY } from './components/OnboardingTour';
+import { AudioOutputModal } from './components/AudioOutputModal';
 import { InstrumentLibraryModal } from './components/InstrumentLibraryModal';
 import { DEFAULT_TRACK_FX, InstrumentFxModal } from './components/InstrumentFxModal';
 import { MixerModal } from './components/MixerModal';
@@ -251,6 +252,7 @@ export default function App() {
     }
   });
   const [mixerOpen, setMixerOpen] = useState<boolean>(false);
+  const [audioOutputOpen, setAudioOutputOpen] = useState<boolean>(false);
   const [instrumentFxOpen, setInstrumentFxOpen] = useState<boolean>(false);
   const [songsModalOpen, setSongsModalOpen] = useState<boolean>(false);
   const [sampleStudioOpen, setSampleStudioOpen] = useState<boolean>(false);
@@ -309,6 +311,7 @@ export default function App() {
     sampleStudioOpen ||
     guideOpen ||
     tourOpen ||
+    audioOutputOpen ||
     presetMenuOpen ||
     pocketLcdOpen ||
     cloudSyncOpen;
@@ -418,6 +421,7 @@ export default function App() {
     setSampleStudioOpen(false);
     setGuideOpen(false);
     setTourOpen(false);
+    setAudioOutputOpen(false);
     setPresetMenuOpen(false);
     setPocketLcdOpen(false);
     setCloudSyncOpen(false);
@@ -437,6 +441,21 @@ export default function App() {
     setViewMode('play');
     setTourOpen(true);
   }, [closeAllOverlays]);
+
+  // Débloquer l'audio WebAudio dès le tout premier clic ou touche sur PC/mobile
+  useEffect(() => {
+    const unlockAudio = () => {
+      if (!audioEngine.isReady()) {
+        void audioEngine.ensureStarted();
+      }
+    };
+    window.addEventListener('pointerdown', unlockAudio, { passive: true });
+    window.addEventListener('keydown', unlockAudio, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
+    };
+  }, []);
 
   // Preload active 6 favorite instruments + any instruments present in the saved loop + custom IndexedDB samples
   useEffect(() => {
@@ -1227,7 +1246,7 @@ export default function App() {
       pendingReleaseCodesRef.current.delete(chord.code);
 
       const executePress = () => {
-        if (pendingReleaseCodesRef.current.has(chord.code)) return;
+        const alreadyReleased = pendingReleaseCodesRef.current.has(chord.code);
         const inst = activeInstrumentRef.current;
         const cfg = getInstrumentById(inst);
 
@@ -1241,18 +1260,22 @@ export default function App() {
         });
 
         if (arpModeRef.current !== 'off') {
-          if (!heldChordsRef.current.some((c) => c.code === chord.code)) {
+          if (!alreadyReleased && !heldChordsRef.current.some((c) => c.code === chord.code)) {
             heldChordsRef.current = [...heldChordsRef.current, chord];
           }
           arpCounterRef.current = 0;
-          setCodePressed(chord.code, true);
+          if (!alreadyReleased) setCodePressed(chord.code, true);
           triggerArpStep(chord);
           return;
         }
 
         const baseNotes = inst === 'ukulele' ? chord.ukuleleNotes : chord.notes;
         const playedNotes = audioEngine.attackLiveChord(chord.code, inst, baseNotes, 0.82);
-        setCodePressed(chord.code, true);
+        if (alreadyReleased) {
+          window.setTimeout(() => audioEngine.releaseLiveKey(chord.code), 180);
+        } else {
+          setCodePressed(chord.code, true);
+        }
 
         if (stepRecActiveRef.current && !isPlayingRef.current) {
           writeStepRecordEvent({
@@ -1277,10 +1300,12 @@ export default function App() {
           duration: '32n',
           velocity: 0.78,
         });
-        liveHoldTrackerRef.current.set(chord.code, {
-          startedAt: performance.now(),
-          eventId,
-        });
+        if (!alreadyReleased) {
+          liveHoldTrackerRef.current.set(chord.code, {
+            startedAt: performance.now(),
+            eventId,
+          });
+        }
       };
 
       if (audioEngine.isReady()) {
@@ -1308,13 +1333,17 @@ export default function App() {
       pendingReleaseCodesRef.current.delete(slot.code);
 
       const executePress = () => {
-        if (pendingReleaseCodesRef.current.has(slot.code)) return;
+        const alreadyReleased = pendingReleaseCodesRef.current.has(slot.code);
         const inst = activeInstrumentRef.current;
         const cfg = getInstrumentById(inst);
         const userPitched = transposeNote(slot.note, octaveRef.current);
 
         const actualPlayed = audioEngine.attackLiveNote(slot.code, inst, userPitched, 0.88);
-        setCodePressed(slot.code, true);
+        if (alreadyReleased) {
+          window.setTimeout(() => audioEngine.releaseLiveKey(slot.code), 160);
+        } else {
+          setCodePressed(slot.code, true);
+        }
 
         const now = Date.now();
         lastLiveDisplayRef.current = now;
@@ -1348,10 +1377,12 @@ export default function App() {
           duration: '32n',
           velocity: 0.82,
         });
-        liveHoldTrackerRef.current.set(slot.code, {
-          startedAt: performance.now(),
-          eventId,
-        });
+        if (!alreadyReleased) {
+          liveHoldTrackerRef.current.set(slot.code, {
+            startedAt: performance.now(),
+            eventId,
+          });
+        }
       };
 
       if (audioEngine.isReady()) {
@@ -2599,14 +2630,22 @@ export default function App() {
       'Quote',
     ]);
 
+    const isTextEntryElement = (el: HTMLElement | null): boolean => {
+      if (!el) return false;
+      if (el.tagName === 'TEXTAREA') return true;
+      if (el.tagName === 'INPUT') {
+        const t = (el as HTMLInputElement).type;
+        return !['range', 'checkbox', 'radio', 'button', 'submit', 'color'].includes(t);
+      }
+      return false;
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
       const code = e.code;
 
-      // Ctrl+Z / Cmd+Z pour Annuler (sauf si saisie dans un champ texte)
+      // Ctrl+Z / Cmd+Z pour Annuler (sauf si saisie dans un vrai champ texte — les curseurs BPM/Volume ne bloquent jamais les notes !)
       const target = e.target as HTMLElement | null;
-      const isTyping =
-        target &&
-        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
+      const isTyping = isTextEntryElement(target);
 
       // Appui rapide seul sur Shift = Annuler la dernière action (sans gêner Shift + autre touche)
       if (code === 'ShiftLeft' || code === 'ShiftRight') {
@@ -3058,10 +3097,7 @@ export default function App() {
         shiftTapStartedAtRef.current = null;
         if (startedAt !== null && performance.now() - startedAt < 550 && !anyOverlayOpenRef.current) {
           const target = e.target as HTMLElement | null;
-          const isTyping =
-            target &&
-            (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
-          if (!isTyping) {
+          if (!isTextEntryElement(target)) {
             handleUndo();
             flashDisplay('Annuler', 'Dernière action annulée (Shift)');
           }
@@ -3240,6 +3276,10 @@ export default function App() {
           onOpenCloudSync={() => {
             closeAllOverlays();
             setCloudSyncOpen(true);
+          }}
+          onOpenAudioOutput={() => {
+            closeAllOverlays();
+            setAudioOutputOpen(true);
           }}
           isCloudConnected={isCloudVerified}
           isCloudSyncing={syncStatus === 'syncing'}
@@ -3589,6 +3629,11 @@ export default function App() {
         onToggleLayout={() =>
           setKeyboardLayout((prev) => (prev === 'qwerty' ? 'azerty' : 'qwerty'))
         }
+      />
+
+      <AudioOutputModal
+        open={audioOutputOpen}
+        onClose={() => setAudioOutputOpen(false)}
       />
 
       <OfflineIndicator />

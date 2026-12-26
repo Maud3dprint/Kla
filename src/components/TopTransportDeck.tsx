@@ -54,6 +54,7 @@ interface TopTransportDeckProps {
   onOpenGuide: () => void;
   onOpenPocketLcd: () => void;
   onOpenCloudSync: () => void;
+  onOpenAudioOutput: () => void;
   isCloudConnected: boolean;
   isCloudSyncing: boolean;
   hasPendingRemoteSync: boolean;
@@ -86,6 +87,7 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
   onOpenGuide,
   onOpenPocketLcd,
   onOpenCloudSync,
+  onOpenAudioOutput,
   isCloudConnected,
   isCloudSyncing,
   hasPendingRemoteSync,
@@ -265,7 +267,10 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
         <select
           id="scale-selector"
           value={scale.id}
-          onChange={(e) => onChangeScale(e.target.value)}
+          onChange={(e) => {
+            onChangeScale(e.target.value);
+            e.currentTarget.blur();
+          }}
           aria-label="Choisir la gamme"
           title={`Changer la gamme : touches ${kBracketL} et ${kBracketR}`}
           className="h-8 [@media(max-height:540px)]:h-6 bg-[#EFF3F7] hover:bg-[#E2EAF2] border border-[#BDCAD7] focus:border-[#17212E] focus:outline-none rounded-md px-1 text-[11px] [@media(max-height:540px)]:text-[10px] font-semibold text-[#17212E] cursor-pointer max-w-[92px] sm:max-w-[126px] [@media(max-height:540px)]:max-w-[86px] truncate"
@@ -410,9 +415,12 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
         </div>
       </div>
 
-      {/* Zone Centrale : Écran d'affichage en direct */}
-      <div
-        className="flex-1 min-w-[52px] max-w-[230px] h-8 [@media(max-height:540px)]:h-6 bg-[#D2DCE6] border rounded-lg px-1.5 flex items-center justify-between gap-1 overflow-hidden transition-colors duration-200"
+      {/* Zone Centrale : Écran d'affichage en direct (cliquable pour régler la sortie Son PC) */}
+      <button
+        type="button"
+        onClick={onOpenAudioOutput}
+        title="Sortie Son & Dépannage PC (Mode Compatible YouTube / choix des haut-parleurs)"
+        className="flex-1 min-w-[52px] max-w-[230px] h-8 [@media(max-height:540px)]:h-6 bg-[#D2DCE6] hover:bg-[#C6D4E2] border rounded-lg px-1.5 flex items-center justify-between gap-1 overflow-hidden transition-colors duration-200 cursor-pointer text-left"
         style={{ borderColor: activeColor }}
       >
         <div className="flex items-center gap-1 min-w-0 truncate">
@@ -427,14 +435,17 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
           </span>
         </div>
 
-        <canvas
-          ref={canvasRef}
-          width={64}
-          height={24}
-          className="w-[46px] sm:w-[56px] h-[20px] shrink-0 hidden lg:block landscape-hide"
-          aria-label="Visualisation sonore"
-        />
-      </div>
+        <div className="flex items-center gap-1 shrink-0">
+          <canvas
+            ref={canvasRef}
+            width={64}
+            height={24}
+            className="w-[46px] sm:w-[56px] h-[20px] shrink-0 hidden lg:block landscape-hide"
+            aria-label="Visualisation sonore"
+          />
+          <Volume2 className="w-3 h-3 text-[#475569] hidden sm:block landscape-hide" />
+        </div>
+      </button>
 
       {/* Zone Droite : LCD, Lecture (Esp), Rec (↵), Métronome (C), Clavier, Installer, Aide (=) */}
       <div className="flex items-center gap-1 shrink-0">
