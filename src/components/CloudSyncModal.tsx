@@ -666,7 +666,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                       {syncStatus === 'syncing'
                         ? 'Synchronisation…'
                         : syncStatus === 'error'
-                          ? syncMessage || 'Erreur réseau'
+                          ? 'Erreur de synchro'
                           : syncMessage || 'À jour'}
                     </div>
                   </div>
@@ -679,6 +679,19 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                     <span>Déconnexion</span>
                   </button>
                 </div>
+
+                {syncStatus === 'error' && (
+                  <div className="rounded-lg bg-[#FEE2E2] border border-[#EF4444]/40 px-3 py-2 text-[11px] font-medium text-[#991B1B]">
+                    {syncMessage || 'Connexion au cloud interrompue.'} Cliquez sur{' '}
+                    <strong>Envoyer ma session maintenant</strong> pour relancer.
+                  </div>
+                )}
+
+                <p className="text-[11px] text-[#475569] leading-relaxed">
+                  Pour retrouver vos morceaux sur votre téléphone, ouvrez KlaSynth sur le téléphone
+                  → <strong>Sync</strong> → connectez-vous avec{' '}
+                  <strong className="text-[#17212E]">{user.email}</strong>.
+                </p>
 
                 {/* Nom de cet appareil */}
                 <div className="flex items-center gap-2">
@@ -744,11 +757,11 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                         onPullRemoteWorkspace();
                         onClose();
                       }}
-                      className="h-9 px-3 rounded-lg bg-[#17212E] hover:bg-[#334155] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="h-9 px-3 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <RefreshCw className="w-3.5 h-3.5" />
+                      <RefreshCw className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">
-                        Reprendre ({lastRemoteWorkspace.deviceLabel})
+                        Charger « {lastRemoteWorkspace.songName} » ({lastRemoteWorkspace.deviceLabel})
                       </span>
                     </button>
                   ) : (

@@ -303,7 +303,12 @@ export default function App() {
     useState<RemoteWorkspaceSnapshot | null>(null);
   const lastPushedRevRef = useRef<number>(0);
   const lastPushedHashRef = useRef<string>('');
+  const lastAppliedRemoteRevRef = useRef<number>(0);
   const profileReadyUidRef = useRef<string | null>(null);
+  const [profileReadyUid, setProfileReadyUid] = useState<string | null>(null);
+  const applyWorkspacePayloadRef = useRef<
+    ((payload: WorkspaceSyncPayload, subtitle?: string) => void) | null
+  >(null);
 
   const anyOverlayOpen =
     librarySlotTarget !== null ||
@@ -2264,7 +2269,7 @@ export default function App() {
     ]
   );
 
-  // Auth listener (Email/Password Firebase Auth)
+  // Auth listener (Google & Email/Password Firebase Auth)
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
       setCloudUser(user);
@@ -2272,6 +2277,7 @@ export default function App() {
       setAuthReady(true);
       if (!user) {
         profileReadyUidRef.current = null;
+        setProfileReadyUid(null);
         setCloudSongs([]);
         setLastRemoteWorkspace(null);
         setPendingRemoteWorkspace(null);
@@ -2287,10 +2293,28 @@ export default function App() {
     if (!u) return false;
     await u.reload();
     const verified = Boolean(auth.currentUser?.emailVerified);
+    if (verified && auth.currentUser) {
+      // CRITICAL: force-refresh JWT so Firestore rules immediately see email_verified === true
+      try {
+        await auth.currentUser.getIdToken(true);
+      } catch {
+        // Ignore offline token refresh failure
+      }
+    }
     setIsEmailVerified(verified);
     setCloudUser(auth.currentUser);
     return verified;
   }, []);
+
+  // Automatically detect when user returns to KlaSynth after clicking the verification link in their mail app
+  useEffect(() => {
+    if (!cloudUser || isEmailVerified) return;
+    const onFocus = () => {
+      void handleRefreshEmailVerification();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [cloudUser, handleRefreshEmailVerification, isEmailVerified]);
 
   // Live Firestore subscriptions when signed in & verified
   const verifiedUid = isCloudVerified ? cloudUser?.uid ?? null : null;
@@ -2301,58 +2325,87 @@ export default function App() {
     let unsubWorkspace: (() => void) | null = null;
 
     const displayName = cloudUser?.email?.split('@')[0] || 'Mon Studio';
-    void ensureUserProfile(verifiedUid, displayName, deviceLabel)
-      .then(() => {
-        if (cancelled) return;
-        profileReadyUidRef.current = verifiedUid;
-        setSyncStatus('synced');
-        setSyncMessage('Synchronisé avec le cloud');
+    const initCloud = async () => {
+      // Always force-refresh the ID token right after login/verification so Firestore never sees a stale unverified JWT
+      try {
+        await auth.currentUser?.getIdToken(true);
+      } catch {
+        // Continue with cached token if momentarily offline
+      }
+      if (cancelled) return;
 
-        unsubSongs = subscribeCloudSongs(
-          verifiedUid,
-          (remoteSongs) => {
-            setCloudSongs(remoteSongs);
-            setSavedSongs((localPrev) => {
-              const map = new Map<string, SavedSong>();
-              localPrev.forEach((s) => map.set(s.id, s));
-              remoteSongs.forEach((rs) => {
-                const existing = map.get(rs.id);
-                if (!existing || rs.updatedAt >= existing.updatedAt) {
-                  map.set(rs.id, rs);
-                }
-              });
-              const merged = Array.from(map.values()).sort((a, b) => b.updatedAt - a.updatedAt);
-              persistSavedSongs(merged);
-              return merged;
+      await ensureUserProfile(verifiedUid, displayName, deviceLabel);
+      if (cancelled) return;
+
+      profileReadyUidRef.current = verifiedUid;
+      setProfileReadyUid(verifiedUid);
+      setSyncStatus('synced');
+      setSyncMessage('Connecté au cloud');
+
+      unsubSongs = subscribeCloudSongs(
+        verifiedUid,
+        (remoteSongs) => {
+          setCloudSongs(remoteSongs);
+          setSavedSongs((localPrev) => {
+            const map = new Map<string, SavedSong>();
+            localPrev.forEach((s) => map.set(s.id, s));
+            remoteSongs.forEach((rs) => {
+              const existing = map.get(rs.id);
+              if (!existing || rs.updatedAt >= existing.updatedAt) {
+                map.set(rs.id, rs);
+              }
             });
-          },
-          () => {
-            setSyncStatus('error');
-            setSyncMessage('Synchronisation momentanément indisponible');
-          }
-        );
-
-        unsubWorkspace = subscribeCloudWorkspace(
-          verifiedUid,
-          (remote) => {
-            if (!remote) return;
-            setLastRemoteWorkspace(remote);
-            if (remote.clientRev > lastPushedRevRef.current && remote.deviceLabel !== deviceLabel) {
-              setPendingRemoteWorkspace(remote);
-            }
-          },
-          () => {
-            setSyncStatus('error');
-            setSyncMessage('Lecture cloud momentanément indisponible');
-          }
-        );
-      })
-      .catch(() => {
-        if (!cancelled) {
+            const merged = Array.from(map.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+            persistSavedSongs(merged);
+            return merged;
+          });
+        },
+        () => {
           setSyncStatus('error');
-          setSyncMessage('Connexion cloud indisponible');
+          setSyncMessage('Synchronisation des morceaux momentanément indisponible');
         }
-      });
+      );
+
+      unsubWorkspace = subscribeCloudWorkspace(
+        verifiedUid,
+        (remote) => {
+          if (!remote) return;
+          setLastRemoteWorkspace(remote);
+          const isFromOtherWrite =
+            remote.clientRev !== lastPushedRevRef.current &&
+            remote.clientRev > lastAppliedRemoteRevRef.current;
+
+          if (!isFromOtherWrite) return;
+
+          // If THIS device currently has an empty loop (ex: fresh phone login) and the cloud has a real song,
+          // load it automatically so the PC's song appears immediately on the phone!
+          if (eventsRef.current.length === 0 && remote.events.length > 0) {
+            lastAppliedRemoteRevRef.current = remote.clientRev;
+            lastPushedRevRef.current = Math.max(lastPushedRevRef.current, remote.clientRev);
+            applyWorkspacePayloadRef.current?.(remote, `Reçu de ${remote.deviceLabel}`);
+            setPendingRemoteWorkspace(null);
+            setSyncStatus('synced');
+            setSyncMessage(`Reçu de ${remote.deviceLabel}`);
+            return;
+          }
+
+          if (remote.clientRev > lastPushedRevRef.current) {
+            setPendingRemoteWorkspace(remote);
+          }
+        },
+        () => {
+          setSyncStatus('error');
+          setSyncMessage('Lecture cloud momentanément indisponible');
+        }
+      );
+    };
+
+    void initCloud().catch(() => {
+      if (!cancelled) {
+        setSyncStatus('error');
+        setSyncMessage('Connexion cloud refusée ou hors ligne — cliquez sur Envoyer pour réessayer');
+      }
+    });
 
     return () => {
       cancelled = true;
@@ -2361,29 +2414,61 @@ export default function App() {
     };
   }, [authReady, cloudUser?.email, deviceLabel, verifiedUid]);
 
+  const ensureCloudReady = useCallback(async (): Promise<boolean> => {
+    if (!verifiedUid) return false;
+    if (profileReadyUidRef.current === verifiedUid) return true;
+    try {
+      await auth.currentUser?.getIdToken(true);
+      const displayName = cloudUser?.email?.split('@')[0] || 'Mon Studio';
+      await ensureUserProfile(verifiedUid, displayName, deviceLabel);
+      profileReadyUidRef.current = verifiedUid;
+      setProfileReadyUid(verifiedUid);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [cloudUser?.email, deviceLabel, verifiedUid]);
+
   const handlePushWorkspaceNow = useCallback(async () => {
-    if (!verifiedUid || profileReadyUidRef.current !== verifiedUid) return;
+    if (!verifiedUid) return;
+    setSyncStatus('syncing');
+    setSyncMessage('Envoi vers le cloud…');
+    const ready = await ensureCloudReady();
+    if (!ready) {
+      setSyncStatus('error');
+      setSyncMessage('Impossible de joindre le cloud (déconnectez-vous puis reconnectez-vous)');
+      return;
+    }
     const rev = Date.now();
     lastPushedRevRef.current = rev;
     const snapshotHash = JSON.stringify(currentWorkspacePayload);
-    setSyncStatus('syncing');
-    setSyncMessage('Envoi vers le cloud…');
     try {
       await pushWorkspaceToCloud(verifiedUid, currentWorkspacePayload, deviceLabel, rev);
       lastPushedHashRef.current = snapshotHash;
       setSyncStatus('synced');
-      setSyncMessage(`Envoyé (${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })})`);
+      setSyncMessage(
+        `Envoyé à ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`
+      );
       flashDisplay('Sync OK', 'Envoyé vers votre autre appareil');
     } catch {
       setSyncStatus('error');
       setSyncMessage('Échec de l’envoi (vérifiez votre connexion)');
     }
-  }, [currentWorkspacePayload, deviceLabel, flashDisplay, verifiedUid]);
+  }, [currentWorkspacePayload, deviceLabel, ensureCloudReady, flashDisplay, verifiedUid]);
 
-  // Debounced auto-sync (2.5s when idle, skipping no-op writes for quota efficiency)
+  // Debounced auto-sync (2.5s when idle, skipping no-op writes and never overwriting a non-empty cloud song with an empty device)
   useEffect(() => {
-    if (!verifiedUid || !autoCloudSync || isPlaying || isRecording) return;
-    if (profileReadyUidRef.current !== verifiedUid) return;
+    if (!verifiedUid || profileReadyUid !== verifiedUid || !autoCloudSync || isPlaying || isRecording) {
+      return;
+    }
+    // Never overwrite a non-empty remote song on first login from an empty phone
+    if (
+      currentWorkspacePayload.events.length === 0 &&
+      lastRemoteWorkspace &&
+      lastRemoteWorkspace.events.length > 0
+    ) {
+      return;
+    }
     const hash = JSON.stringify(currentWorkspacePayload);
     if (hash === lastPushedHashRef.current) return;
 
@@ -2413,6 +2498,8 @@ export default function App() {
     deviceLabel,
     isPlaying,
     isRecording,
+    lastRemoteWorkspace,
+    profileReadyUid,
     verifiedUid,
   ]);
 
@@ -2458,18 +2545,27 @@ export default function App() {
     [flashDisplay]
   );
 
+  applyWorkspacePayloadRef.current = applyWorkspacePayload;
+
   const handlePullRemoteWorkspace = useCallback(() => {
     const target = pendingRemoteWorkspace ?? lastRemoteWorkspace;
     if (!target) return;
+    lastAppliedRemoteRevRef.current = Math.max(lastAppliedRemoteRevRef.current, target.clientRev);
     lastPushedRevRef.current = Math.max(lastPushedRevRef.current, target.clientRev);
     applyWorkspacePayload(target, `Reçu de ${target.deviceLabel}`);
     setPendingRemoteWorkspace(null);
   }, [applyWorkspacePayload, lastRemoteWorkspace, pendingRemoteWorkspace]);
 
   const handleUploadAllLocalSongs = useCallback(async () => {
-    if (!verifiedUid || profileReadyUidRef.current !== verifiedUid) return;
+    if (!verifiedUid) return;
     setSyncStatus('syncing');
     setSyncMessage('Envoi de vos morceaux locaux…');
+    const ready = await ensureCloudReady();
+    if (!ready) {
+      setSyncStatus('error');
+      setSyncMessage('Impossible de joindre le cloud (réessayez ou reconnectez-vous)');
+      return;
+    }
     try {
       for (const song of savedSongs.slice(0, 50)) {
         await saveSongToCloud(verifiedUid, song, deviceLabel);
@@ -2481,7 +2577,7 @@ export default function App() {
       setSyncStatus('error');
       setSyncMessage('Certains morceaux n’ont pas pu être envoyés');
     }
-  }, [deviceLabel, flashDisplay, savedSongs, verifiedUid]);
+  }, [deviceLabel, ensureCloudReady, flashDisplay, savedSongs, verifiedUid]);
 
   const handleSaveCurrentSong = useCallback(
     (asNew: boolean) => {
