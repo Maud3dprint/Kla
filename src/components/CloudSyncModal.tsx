@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
+  GoogleAuthProvider,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut,
   User,
 } from 'firebase/auth';
@@ -24,7 +26,12 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { auth, FIREBASE_AUTH_PROVIDERS_URL } from '../firebase';
+import {
+  auth,
+  FIREBASE_AUTH_DOMAINS_URL,
+  FIREBASE_AUTH_PROVIDERS_URL,
+  FIREBASE_VERIFICATION_SENDER,
+} from '../firebase';
 import {
   exportProjectToFile,
   parseProjectFileText,
@@ -56,6 +63,12 @@ interface CloudSyncModalProps {
   onImportProjectPayload: (payload: WorkspaceSyncPayload) => void;
 }
 
+function getFirebaseErrorCode(err: unknown): string {
+  return typeof err === 'object' && err !== null && 'code' in err
+    ? String((err as { code?: unknown }).code ?? '')
+    : '';
+}
+
 function translateAuthError(code: string): string {
   switch (code) {
     case 'auth/invalid-email':
@@ -65,19 +78,51 @@ function translateAuthError(code: string): string {
     case 'auth/invalid-credential':
       return 'E-mail ou mot de passe incorrect. Vérifiez votre saisie ou cliquez sur « Mot de passe oublié ».';
     case 'auth/email-already-in-use':
-      return 'Un compte existe déjà avec cet e-mail. Cliquez sur « Se connecter ».';
+      return 'Un compte existe déjà avec cet e-mail. Cliquez sur « Se connecter » ou utilisez Google.';
     case 'auth/weak-password':
       return 'Choisissez un mot de passe d’au moins 6 caractères.';
     case 'auth/too-many-requests':
-      return 'Trop d’essais rapprochés. Patientez une minute avant de réessayer.';
+      return 'Trop d’essais rapprochés. Patientez une minute avant de réessayer (ou connectez-vous avec Google).';
     case 'auth/network-request-failed':
       return 'Pas de connexion Internet détectée. Vérifiez votre Wi-Fi ou 4G/5G.';
+    case 'auth/popup-blocked':
+      return 'La fenêtre Google a été bloquée par le navigateur. Autorisez les pop-ups ou utilisez E-mail + Mot de passe.';
+    case 'auth/popup-closed-by-user':
+      return 'Fenêtre Google fermée avant la fin. Cliquez à nouveau pour vous connecter.';
+    case 'auth/cancelled-popup-request':
+      return 'Une fenêtre de connexion Google est déjà ouverte.';
+    case 'auth/account-exists-with-different-credential':
+      return 'Un compte existe déjà avec cet e-mail via une autre méthode de connexion.';
+    case 'auth/unauthorized-domain':
+    case 'auth/unauthorized-continue-uri':
+      return 'UNAUTHORIZED_DOMAIN';
     case 'auth/operation-not-allowed':
       return 'OPERATION_NOT_ALLOWED';
     default:
       return `Connexion impossible (${code || 'erreur réseau'}). Réessayez dans un instant.`;
   }
 }
+
+const GoogleMark: React.FC = () => (
+  <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
+    <path
+      fill="#4285F4"
+      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+    />
+    <path
+      fill="#34A853"
+      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+    />
+    <path
+      fill="#FBBC05"
+      d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+    />
+    <path
+      fill="#EA4335"
+      d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+    />
+  </svg>
+);
 
 export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
   open,
@@ -108,9 +153,15 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
   const [errorText, setErrorText] = useState('');
   const [infoText, setInfoText] = useState('');
   const [needsConsoleEnable, setNeedsConsoleEnable] = useState(false);
+  const [needsAuthorizedDomain, setNeedsAuthorizedDomain] = useState(false);
   const [deviceDraft, setDeviceDraft] = useState(deviceLabel);
   const [fileFeedback, setFileFeedback] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const currentHostname =
+    typeof window !== 'undefined' && window.location.hostname
+      ? window.location.hostname
+      : 'maud3dprint.github.io';
 
   useEffect(() => {
     setDeviceDraft(deviceLabel);
@@ -130,11 +181,41 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
 
   if (!open) return null;
 
+  const applyTranslatedError = (code: string, prefix?: string) => {
+    const msg = translateAuthError(code);
+    if (msg === 'OPERATION_NOT_ALLOWED') {
+      setNeedsConsoleEnable(true);
+    } else if (msg === 'UNAUTHORIZED_DOMAIN') {
+      setNeedsAuthorizedDomain(true);
+    } else {
+      setErrorText(prefix ? `${prefix} ${msg}` : msg);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setErrorText('');
+    setInfoText('');
+    setNeedsConsoleEnable(false);
+    setNeedsAuthorizedDomain(false);
+    setBusy(true);
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      await signInWithPopup(auth, provider);
+      setInfoText('Connecté instantanément avec Google ! La synchro Cloud est active.');
+    } catch (err) {
+      applyTranslatedError(getFirebaseErrorCode(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSubmitAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorText('');
     setInfoText('');
     setNeedsConsoleEnable(false);
+    setNeedsAuthorizedDomain(false);
 
     const trimmedEmail = email.trim();
     if (!trimmedEmail) {
@@ -147,7 +228,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
       if (authTab === 'reset') {
         await sendPasswordResetEmail(auth, trimmedEmail);
         setInfoText(
-          `Un lien pour changer votre mot de passe vient d'être envoyé à ${trimmedEmail} (pensez aux spams).`
+          `Lien envoyé à ${trimmedEmail} depuis ${FIREBASE_VERIFICATION_SENDER} (pensez aux Spams).`
         );
         setAuthTab('login');
       } else if (authTab === 'signup') {
@@ -159,27 +240,21 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
         const cred = await createUserWithEmailAndPassword(auth, trimmedEmail, password);
         try {
           await sendEmailVerification(cred.user);
-        } catch {
-          // User can resend from the verification screen
+          setInfoText(
+            `Compte créé ! E-mail envoyé à ${trimmedEmail} depuis ${FIREBASE_VERIFICATION_SENDER} (vérifiez vos Spams / Courriers indésirables).`
+          );
+        } catch (verifyErr) {
+          applyTranslatedError(
+            getFirebaseErrorCode(verifyErr),
+            'Compte créé, mais l’envoi de l’e-mail de confirmation a échoué :'
+          );
         }
-        setInfoText(
-          `Compte créé ! Cliquez sur le lien reçu par e-mail à ${trimmedEmail} pour activer la synchro.`
-        );
       } else {
         await signInWithEmailAndPassword(auth, trimmedEmail, password);
         setPassword('');
       }
     } catch (err) {
-      const code =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code?: unknown }).code ?? '')
-          : '';
-      const msg = translateAuthError(code);
-      if (msg === 'OPERATION_NOT_ALLOWED') {
-        setNeedsConsoleEnable(true);
-      } else {
-        setErrorText(msg);
-      }
+      applyTranslatedError(getFirebaseErrorCode(err));
     } finally {
       setBusy(false);
     }
@@ -190,15 +265,14 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
     setBusy(true);
     setErrorText('');
     setInfoText('');
+    setNeedsAuthorizedDomain(false);
     try {
       await sendEmailVerification(user);
-      setInfoText(`Lien renvoyé à ${user.email}. Vérifiez aussi vos courriers indésirables.`);
+      setInfoText(
+        `E-mail renvoyé à ${user.email} depuis ${FIREBASE_VERIFICATION_SENDER}. Cherchez « firebaseapp » dans vos Spams / Indésirables.`
+      );
     } catch (err) {
-      const code =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code?: unknown }).code ?? '')
-          : '';
-      setErrorText(translateAuthError(code));
+      applyTranslatedError(getFirebaseErrorCode(err));
     } finally {
       setBusy(false);
     }
@@ -214,7 +288,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
         setInfoText('Compte vérifié ! La synchronisation PC ↔ Téléphone est maintenant active.');
       } else {
         setErrorText(
-          'Pas encore confirmé. Ouvrez le lien reçu par e-mail puis réappuyez sur ce bouton.'
+          'Pas encore confirmé. Ouvrez le lien reçu par e-mail (vérifiez vos Spams) ou cliquez sur Google ci-dessous pour activer tout de suite.'
         );
       }
     } finally {
@@ -224,6 +298,9 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
 
   const handleSignOut = async () => {
     setBusy(true);
+    setErrorText('');
+    setNeedsAuthorizedDomain(false);
+    setNeedsConsoleEnable(false);
     try {
       await signOut(auth);
       setInfoText('Déconnecté. Vos morceaux locaux restent enregistrés sur cet appareil.');
@@ -250,6 +327,27 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
     }
   };
 
+  const authorizedDomainNotice = needsAuthorizedDomain ? (
+    <div className="rounded-lg bg-[#FEF3C7] border border-[#D97706]/50 p-3 text-xs text-[#17212E] space-y-2">
+      <div className="font-bold text-[#92400E]">
+        Domaine à autoriser 1 seule fois dans Firebase :
+      </div>
+      <p className="text-[11px] text-[#451A03] leading-relaxed">
+        Ajoutez <strong className="font-mono">{currentHostname}</strong> dans Firebase →{' '}
+        <em>Authentication → Settings → Authorized domains</em> (Domaines autorisés).
+      </p>
+      <a
+        href={FIREBASE_AUTH_DOMAINS_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#17212E] hover:bg-[#334155] text-white text-[11px] font-bold"
+      >
+        <span>Ouvrir Domaines autorisés</span>
+        <ExternalLink className="w-3.5 h-3.5" />
+      </a>
+    </div>
+  ) : null;
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#17212E]/55 backdrop-blur-sm p-3 sm:p-4"
@@ -270,7 +368,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                 Synchroniser Ordinateur ↔ Téléphone
               </h2>
               <p className="text-[11px] text-[#475569] truncate">
-                Compte Email + Mot de passe (sans connexion Google) · fonctionne sur PC, Mac et APK Android
+                Google en 1 clic (sans e-mail) ou E-mail + Mot de passe · PC, Mac et Android
               </p>
             </div>
           </div>
@@ -289,7 +387,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
         </div>
 
         <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-4 bg-[#D8E0E8]/60">
-          {/* Bloc 1 : Compte Cloud Email + Mot de passe */}
+          {/* Bloc 1 : Compte Cloud */}
           <div className="rounded-xl bg-[#EFF3F7] border border-[#BDCAD7] p-3.5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -298,7 +396,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                   <Smartphone className="w-3.5 h-3.5" />
                 </div>
                 <span className="text-xs sm:text-sm font-bold text-[#17212E]">
-                  Cloud KlaSynth (E-mail + Mot de passe)
+                  Cloud KlaSynth (PC ↔ Téléphone)
                 </span>
               </div>
               {user && isEmailVerified && (
@@ -315,163 +413,194 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                 <span>Vérification de votre session cloud…</span>
               </div>
             ) : !user ? (
-              <form onSubmit={handleSubmitAuth} className="space-y-3">
-                {/* Switch Connexion / Créer un compte / Oublié */}
-                <div className="grid grid-cols-3 gap-1 bg-[#DCE4ED] p-0.5 rounded-lg border border-[#BDCAD7]">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthTab('login');
-                      setErrorText('');
-                    }}
-                    className={`py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
-                      authTab === 'login'
-                        ? 'bg-[#17212E] text-white'
-                        : 'text-[#475569] hover:text-[#17212E]'
-                    }`}
-                  >
-                    Se connecter
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthTab('signup');
-                      setErrorText('');
-                    }}
-                    className={`py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
-                      authTab === 'signup'
-                        ? 'bg-[#17212E] text-white'
-                        : 'text-[#475569] hover:text-[#17212E]'
-                    }`}
-                  >
-                    Créer un compte
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthTab('reset');
-                      setErrorText('');
-                    }}
-                    className={`py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
-                      authTab === 'reset'
-                        ? 'bg-[#17212E] text-white'
-                        : 'text-[#475569] hover:text-[#17212E]'
-                    }`}
-                  >
-                    Oublié ?
-                  </button>
+              <div className="space-y-3">
+                {/* Option 1 : Connexion instantanée Google (recommandée sur PC/Web, aucun e-mail à valider) */}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleGoogleSignIn}
+                  className="w-full h-10 px-3 rounded-lg bg-white hover:bg-[#F8FAFC] disabled:opacity-60 border border-[#BDCAD7] text-[#17212E] text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
+                >
+                  {busy ? <Loader2 className="w-4 h-4 animate-spin text-[#0284C7]" /> : <GoogleMark />}
+                  <span>Continuer avec Google (instantané, sans e-mail)</span>
+                </button>
+
+                <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wide text-[#64748B]">
+                  <div className="flex-1 h-px bg-[#CBD5E1]" />
+                  <span>ou par E-mail + Mot de passe (idéal APK Android)</span>
+                  <div className="flex-1 h-px bg-[#CBD5E1]" />
                 </div>
 
-                <p className="text-[11px] text-[#475569] leading-relaxed">
-                  {authTab === 'signup'
-                    ? 'Créez un simple compte KlaSynth avec votre e-mail et un mot de passe. Utilisez ensuite les mêmes identifiants sur votre ordinateur et sur votre téléphone.'
-                    : authTab === 'reset'
-                      ? 'Indiquez votre adresse e-mail pour recevoir un lien de réinitialisation.'
-                      : 'Connectez-vous avec le même e-mail et mot de passe sur votre téléphone et votre ordinateur pour retrouver automatiquement tous vos morceaux.'}
-                </p>
-
-                <div className="space-y-2">
-                  <div className="relative">
-                    <Mail className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="email"
-                      required
-                      autoComplete="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="Votre adresse e-mail"
-                      className="w-full h-10 pl-9 pr-3 rounded-lg bg-[#E6ECF2] border border-[#BDCAD7] focus:border-[#0284C7] focus:outline-none text-xs sm:text-sm font-medium text-[#17212E]"
-                    />
+                <form onSubmit={handleSubmitAuth} className="space-y-3">
+                  {/* Switch Connexion / Créer un compte / Oublié */}
+                  <div className="grid grid-cols-3 gap-1 bg-[#DCE4ED] p-0.5 rounded-lg border border-[#BDCAD7]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthTab('login');
+                        setErrorText('');
+                        setNeedsAuthorizedDomain(false);
+                      }}
+                      className={`py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                        authTab === 'login'
+                          ? 'bg-[#17212E] text-white'
+                          : 'text-[#475569] hover:text-[#17212E]'
+                      }`}
+                    >
+                      Se connecter
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthTab('signup');
+                        setErrorText('');
+                        setNeedsAuthorizedDomain(false);
+                      }}
+                      className={`py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                        authTab === 'signup'
+                          ? 'bg-[#17212E] text-white'
+                          : 'text-[#475569] hover:text-[#17212E]'
+                      }`}
+                    >
+                      Créer un compte
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthTab('reset');
+                        setErrorText('');
+                        setNeedsAuthorizedDomain(false);
+                      }}
+                      className={`py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                        authTab === 'reset'
+                          ? 'bg-[#17212E] text-white'
+                          : 'text-[#475569] hover:text-[#17212E]'
+                      }`}
+                    >
+                      Oublié ?
+                    </button>
                   </div>
 
-                  {authTab !== 'reset' && (
+                  <p className="text-[11px] text-[#475569] leading-relaxed">
+                    {authTab === 'signup'
+                      ? 'Créez un compte KlaSynth avec votre e-mail et un mot de passe. Un e-mail de confirmation sera envoyé (pensez aux Spams).'
+                      : authTab === 'reset'
+                        ? 'Indiquez votre adresse e-mail pour recevoir un lien de réinitialisation.'
+                        : 'Connectez-vous avec le même e-mail et mot de passe sur votre téléphone et votre ordinateur.'}
+                  </p>
+
+                  <div className="space-y-2">
                     <div className="relative">
-                      <KeyRound className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <Mail className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
-                        type="password"
+                        type="email"
                         required
-                        minLength={6}
-                        autoComplete={authTab === 'signup' ? 'new-password' : 'current-password'}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder={
-                          authTab === 'signup'
-                            ? 'Choisir un mot de passe (6 car. min.)'
-                            : 'Votre mot de passe'
-                        }
+                        autoComplete="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="Votre adresse e-mail"
                         className="w-full h-10 pl-9 pr-3 rounded-lg bg-[#E6ECF2] border border-[#BDCAD7] focus:border-[#0284C7] focus:outline-none text-xs sm:text-sm font-medium text-[#17212E]"
                       />
                     </div>
-                  )}
-                </div>
 
-                {needsConsoleEnable && (
-                  <div className="rounded-lg bg-[#FEF3C7] border border-[#D97706]/50 p-3 text-xs text-[#17212E] space-y-2">
-                    <div className="font-bold text-[#92400E]">
-                      1 réglage unique à activer dans Firebase (10 secondes) :
+                    {authTab !== 'reset' && (
+                      <div className="relative">
+                        <KeyRound className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="password"
+                          required
+                          minLength={6}
+                          autoComplete={authTab === 'signup' ? 'new-password' : 'current-password'}
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder={
+                            authTab === 'signup'
+                              ? 'Choisir un mot de passe (6 car. min.)'
+                              : 'Votre mot de passe'
+                          }
+                          className="w-full h-10 pl-9 pr-3 rounded-lg bg-[#E6ECF2] border border-[#BDCAD7] focus:border-[#0284C7] focus:outline-none text-xs sm:text-sm font-medium text-[#17212E]"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {needsConsoleEnable && (
+                    <div className="rounded-lg bg-[#FEF3C7] border border-[#D97706]/50 p-3 text-xs text-[#17212E] space-y-2">
+                      <div className="font-bold text-[#92400E]">
+                        1 réglage unique à activer dans Firebase (10 secondes) :
+                      </div>
+                      <ol className="list-decimal list-inside space-y-1 text-[11px] text-[#451A03]">
+                        <li>Ouvrez la page Fournisseurs Firebase ci-dessous.</li>
+                        <li>
+                          Cliquez sur <strong>Adresse e-mail/Mot de passe</strong> (ou{' '}
+                          <em>Google</em>).
+                        </li>
+                        <li>
+                          Activez le premier bouton puis cliquez sur <strong>Enregistrer</strong>.
+                        </li>
+                      </ol>
+                      <a
+                        href={FIREBASE_AUTH_PROVIDERS_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#17212E] hover:bg-[#334155] text-white text-[11px] font-bold"
+                      >
+                        <span>Ouvrir la console Firebase</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
                     </div>
-                    <ol className="list-decimal list-inside space-y-1 text-[11px] text-[#451A03]">
-                      <li>Ouvrez la page Fournisseurs Firebase ci-dessous.</li>
-                      <li>
-                        Cliquez sur <strong>Adresse e-mail/Mot de passe</strong> (ou{' '}
-                        <em>Email/Password</em>).
-                      </li>
-                      <li>
-                        Activez le premier bouton puis cliquez sur <strong>Enregistrer</strong>.
-                      </li>
-                    </ol>
-                    <a
-                      href={FIREBASE_AUTH_PROVIDERS_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#17212E] hover:bg-[#334155] text-white text-[11px] font-bold"
-                    >
-                      <span>Ouvrir la console Firebase</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
-                  </div>
-                )}
+                  )}
 
-                {errorText && (
-                  <div className="rounded-lg bg-[#FEE2E2] border border-[#EF4444]/50 px-3 py-2 text-xs font-medium text-[#991B1B]">
-                    {errorText}
-                  </div>
-                )}
+                  {authorizedDomainNotice}
 
-                {infoText && (
-                  <div className="rounded-lg bg-[#D1FAE5] border border-[#10B981]/50 px-3 py-2 text-xs font-medium text-[#065F46]">
-                    {infoText}
-                  </div>
-                )}
+                  {errorText && (
+                    <div className="rounded-lg bg-[#FEE2E2] border border-[#EF4444]/50 px-3 py-2 text-xs font-medium text-[#991B1B]">
+                      {errorText}
+                    </div>
+                  )}
 
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="w-full h-10 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-60 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                >
-                  {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <span>
-                    {authTab === 'signup'
-                      ? 'Créer mon compte KlaSynth'
-                      : authTab === 'reset'
-                        ? 'Envoyer le lien par e-mail'
-                        : 'Se connecter et synchroniser'}
-                  </span>
-                </button>
-              </form>
+                  {infoText && (
+                    <div className="rounded-lg bg-[#D1FAE5] border border-[#10B981]/50 px-3 py-2 text-xs font-medium text-[#065F46]">
+                      {infoText}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="w-full h-10 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-60 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+                    <span>
+                      {authTab === 'signup'
+                        ? 'Créer mon compte par e-mail'
+                        : authTab === 'reset'
+                          ? 'Envoyer le lien par e-mail'
+                          : 'Se connecter et synchroniser'}
+                    </span>
+                  </button>
+                </form>
+              </div>
             ) : !isEmailVerified ? (
               <div className="space-y-3">
                 <div className="rounded-lg bg-[#FEF3C7] border border-[#D97706]/50 p-3 space-y-1.5 text-xs">
                   <div className="font-bold text-[#92400E] flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4" />
+                    <ShieldCheck className="w-4 h-4 shrink-0" />
                     <span>Confirmez votre adresse e-mail pour activer le cloud</span>
                   </div>
                   <p className="text-[11px] text-[#451A03] leading-relaxed">
-                    Un lien de confirmation a été envoyé à <strong>{user.email}</strong> (pensez à
-                    vérifier vos spams). Cliquez sur le lien reçu puis appuyez sur le bouton vert
-                    ci-dessous.
+                    Un lien de confirmation est envoyé à <strong>{user.email}</strong> depuis{' '}
+                    <span className="font-mono font-semibold">{FIREBASE_VERIFICATION_SENDER}</span>.
+                  </p>
+                  <p className="text-[11px] text-[#78350F] leading-relaxed">
+                    <strong>Vous ne voyez rien ?</strong> Ouvrez vos{' '}
+                    <strong>Spams / Courriers indésirables</strong> et recherchez{' '}
+                    <span className="font-mono font-bold">firebaseapp</span> (le mail arrive
+                    souvent dans les spams en 1 à 2 minutes).
                   </p>
                 </div>
+
+                {authorizedDomainNotice}
 
                 {errorText && (
                   <div className="rounded-lg bg-[#FEE2E2] border border-[#EF4444]/50 px-3 py-2 text-xs text-[#991B1B]">
@@ -509,6 +638,21 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                     className="h-9 px-2.5 rounded-lg bg-[#E6ECF2] hover:bg-[#FEE2E2] border border-[#BDCAD7] text-xs font-semibold text-[#475569] hover:text-[#B91C1C] cursor-pointer"
                   >
                     Déconnexion
+                  </button>
+                </div>
+
+                <div className="pt-1 border-t border-[#CBD5E1] space-y-1.5">
+                  <div className="text-[11px] font-semibold text-[#475569]">
+                    Ou activez la synchro tout de suite sans attendre d&apos;e-mail :
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleGoogleSignIn}
+                    className="w-full h-9 px-3 rounded-lg bg-white hover:bg-[#F8FAFC] disabled:opacity-60 border border-[#BDCAD7] text-[#17212E] text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <GoogleMark />
+                    <span>Connexion instantanée avec Google (sans e-mail)</span>
                   </button>
                 </div>
               </div>

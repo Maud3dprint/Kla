@@ -226,6 +226,8 @@ export default function App() {
   const [currentSongName, setCurrentSongName] = useState<string>(saved?.songName ?? 'Ma boucle');
   const [isExportingWav, setIsExportingWav] = useState<boolean>(false);
   const [exportProgress, setExportProgress] = useState<number>(0);
+  const [exportError, setExportError] = useState<string>('');
+  const cancelExportRef = useRef<(() => void) | null>(null);
 
   // Custom microphone / imported audio samples
   const [customSamples, setCustomSamples] = useState<Partial<Record<CustomSampleId, CustomSampleMeta>>>({});
@@ -1148,96 +1150,201 @@ export default function App() {
     [flashDisplay]
   );
 
-  // ---- WAV Stereo Audio Export (multi-sections A→D) ----
+  // ---- WAV Stereo Audio Export (multi-sections A→D, AudioWorklet + Cancel + Watchdog) ----
+  const handleCancelExportWav = useCallback(() => {
+    if (cancelExportRef.current) {
+      cancelExportRef.current();
+      cancelExportRef.current = null;
+    } else {
+      audioEngine.abortWavCapture();
+      Tone.getTransport().stop();
+      setIsExportingWav(false);
+      setExportProgress(0);
+    }
+  }, []);
+
   const handleExportWav = useCallback(
     async (cycles: number) => {
       if (isExportingWav || eventsRef.current.length === 0) return;
 
-      stopTransport();
+      setExportError('');
       setIsExportingWav(true);
       setExportProgress(2);
 
-      await audioEngine.ensureStarted();
-      const usedInsts = Array.from(new Set(eventsRef.current.map((e) => e.instrument)));
-      audioEngine.preloadInstruments(usedInsts);
-      audioEngine.setBpm(fx.bpm);
-      audioEngine.setReverb(fx.reverb);
-      audioEngine.setFilter(fx.filter);
-
-      const snapshotEvents = [...eventsRef.current];
-      const snapshotMuted = { ...mutedRef.current };
-      const nonEmptySections = SECTIONS.filter((s) =>
-        snapshotEvents.some((e) => getEventSection(e) === s)
-      );
-      const exportSections: SectionId[] =
-        nonEmptySections.length > 0 ? nonEmptySections : ['A'];
-      const totalSteps = cycles * exportSections.length * 16;
-
-      audioEngine.startWavCapture();
-
-      let stepCounter = 0;
       let exportRepeatId: number | null = null;
+      let tailTimer: number | null = null;
+      let watchdogTimer: number | null = null;
+      let cancelled = false;
 
-      await new Promise<void>((resolve) => {
-        exportRepeatId = Tone.getTransport().scheduleRepeat((time) => {
-          if (stepCounter >= totalSteps) {
-            if (exportRepeatId !== null) {
-              Tone.getTransport().clear(exportRepeatId);
-              exportRepeatId = null;
+      const clearExportTimers = () => {
+        if (exportRepeatId !== null) {
+          try {
+            Tone.getTransport().clear(exportRepeatId);
+          } catch {
+            // Ignore
+          }
+          exportRepeatId = null;
+        }
+        if (tailTimer !== null) {
+          window.clearTimeout(tailTimer);
+          tailTimer = null;
+        }
+        if (watchdogTimer !== null) {
+          window.clearTimeout(watchdogTimer);
+          watchdogTimer = null;
+        }
+      };
+
+      try {
+        // Start/configure desktop AudioContext FIRST before touching Tone.getTransport()
+        await audioEngine.ensureStarted();
+        stopTransport();
+
+        const usedInsts = Array.from(new Set(eventsRef.current.map((e) => e.instrument)));
+        audioEngine.preloadInstruments(usedInsts);
+        audioEngine.setBpm(fx.bpm);
+        audioEngine.setReverb(fx.reverb);
+        audioEngine.setFilter(fx.filter);
+
+        const snapshotEvents = [...eventsRef.current];
+        const snapshotMuted = { ...mutedRef.current };
+        const nonEmptySections = SECTIONS.filter((s) =>
+          snapshotEvents.some((e) => getEventSection(e) === s)
+        );
+        const exportSections: SectionId[] =
+          nonEmptySections.length > 0 ? nonEmptySections : ['A'];
+        const totalSteps = cycles * exportSections.length * 16;
+
+        // Clean transport position before scheduling export
+        Tone.getTransport().stop();
+        Tone.getTransport().cancel(0);
+        Tone.getTransport().position = 0;
+
+        await audioEngine.startWavCapture();
+
+        let stepCounter = 0;
+        const expectedDurationMs = Math.ceil(
+          (totalSteps / 4) * (60 / Math.max(40, fx.bpm)) * 1000
+        );
+
+        await new Promise<void>((resolve) => {
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            clearExportTimers();
+            try {
+              Tone.getTransport().stop();
+              Tone.getTransport().cancel(0);
+            } catch {
+              // Ignore
             }
-            Tone.getDraw().schedule(() => {
+            cancelExportRef.current = null;
+            resolve();
+          };
+
+          cancelExportRef.current = () => {
+            cancelled = true;
+            audioEngine.abortWavCapture();
+            finish();
+          };
+
+          // Safety watchdog so export can NEVER hang indefinitely even if OS audio pauses
+          watchdogTimer = window.setTimeout(() => {
+            finish();
+          }, expectedDurationMs + 10000);
+
+          exportRepeatId = Tone.getTransport().scheduleRepeat((time) => {
+            if (settled) return;
+
+            if (stepCounter >= totalSteps) {
+              if (exportRepeatId !== null) {
+                Tone.getTransport().clear(exportRepeatId);
+                exportRepeatId = null;
+              }
               setExportProgress(98);
-              window.setTimeout(() => {
-                Tone.getTransport().stop();
-                resolve();
+              tailTimer = window.setTimeout(() => {
+                finish();
               }, 450);
-            }, time);
-            return;
-          }
-
-          const barIdx = Math.floor(stepCounter / 16);
-          const sec = exportSections[barIdx % exportSections.length];
-          const step = stepCounter % 16;
-          stepCounter += 1;
-
-          for (const ev of snapshotEvents) {
-            if (
-              ev.step !== step ||
-              getEventSection(ev) !== sec ||
-              snapshotMuted[ev.instrument]
-            ) {
-              continue;
+              return;
             }
-            playLooperEvent(ev, time);
-          }
 
-          const pct = Math.min(96, (stepCounter / totalSteps) * 96);
-          Tone.getDraw().schedule(() => {
+            const barIdx = Math.floor(stepCounter / 16);
+            const sec = exportSections[barIdx % exportSections.length];
+            const step = stepCounter % 16;
+            stepCounter += 1;
+
+            for (const ev of snapshotEvents) {
+              if (
+                ev.step !== step ||
+                getEventSection(ev) !== sec ||
+                snapshotMuted[ev.instrument]
+              ) {
+                continue;
+              }
+              playLooperEvent(ev, time);
+            }
+
+            // Update progress directly (never inside Tone.getDraw, which freezes in background tabs)
+            const pct = Math.min(96, Math.max(4, (stepCounter / totalSteps) * 96));
             setCurrentStep(step);
             setPlayingSection(sec);
             setExportProgress(pct);
-          }, time);
-        }, '16n');
+          }, '16n');
 
-        Tone.getTransport().start('+0.05');
-      });
+          Tone.getTransport().start('+0.05');
+        });
 
-      const wavBlob = audioEngine.stopWavCapture();
-      const safeName = (currentSongName.trim() || 'klasynth-boucle')
-        .toLowerCase()
-        .replace(/[^a-z0-9àâéèêëïîôùûç_-]+/gi, '-')
-        .replace(/^-+|-+$/g, '');
-      triggerBlobDownload(wavBlob, `${safeName || 'klasynth-boucle'}.wav`);
+        if (cancelled) {
+          setExportProgress(0);
+          return;
+        }
 
-      setExportProgress(100);
-      setCurrentStep(0);
-      setPlayingSection(activeSectionRef.current);
-      window.setTimeout(() => {
+        const wavBlob = await audioEngine.stopWavCapture();
+        const safeName = (currentSongName.trim() || 'klasynth-boucle')
+          .toLowerCase()
+          .replace(/[^a-z0-9àâéèêëïîôùûç_-]+/gi, '-')
+          .replace(/^-+|-+$/g, '');
+        const ext = wavBlob.type.includes('webm')
+          ? 'webm'
+          : wavBlob.type.includes('mp4')
+            ? 'm4a'
+            : 'wav';
+        triggerBlobDownload(wavBlob, `${safeName || 'klasynth-boucle'}.${ext}`);
+
+        setExportProgress(100);
+        flashDisplay('WAV prêt !', `${safeName || 'klasynth-boucle'}.${ext} téléchargé`);
+        await new Promise((r) => window.setTimeout(r, 350));
+      } catch (err) {
+        console.error('WAV export failed:', err);
+        audioEngine.abortWavCapture();
+        setExportError(
+          'Impossible de capturer le son pour le moment. Appuyez une fois sur Lecture puis relancez l’export.'
+        );
+      } finally {
+        clearExportTimers();
+        cancelExportRef.current = null;
+        try {
+          Tone.getTransport().stop();
+        } catch {
+          // Ignore
+        }
+        setCurrentStep(0);
+        setPlayingSection(activeSectionRef.current);
         setIsExportingWav(false);
         setExportProgress(0);
-      }, 400);
+      }
     },
-    [currentSongName, fx.bpm, fx.filter, fx.reverb, isExportingWav, playLooperEvent, stopTransport]
+    [
+      currentSongName,
+      flashDisplay,
+      fx.bpm,
+      fx.filter,
+      fx.reverb,
+      isExportingWav,
+      playLooperEvent,
+      stopTransport,
+    ]
   );
 
   // ---- Performance handlers ----
@@ -3532,7 +3639,9 @@ export default function App() {
         onNewBlankSong={handleNewBlankSong}
         isExportingWav={isExportingWav}
         exportProgress={exportProgress}
+        exportError={exportError}
         onExportWav={(cycles) => void handleExportWav(cycles)}
+        onCancelExportWav={handleCancelExportWav}
         eventCount={events.length}
         bpm={fx.bpm}
         activeSections={activeSections}

@@ -25,7 +25,9 @@ interface SongsExportModalProps {
   onNewBlankSong: () => void;
   isExportingWav: boolean;
   exportProgress: number;
+  exportError?: string;
   onExportWav: (cycles: number) => void;
+  onCancelExportWav?: () => void;
   eventCount: number;
   bpm: number;
   activeSections: SectionId[];
@@ -52,7 +54,9 @@ export const SongsExportModal: React.FC<SongsExportModalProps> = ({
   onNewBlankSong,
   isExportingWav,
   exportProgress,
+  exportError,
   onExportWav,
+  onCancelExportWav,
   eventCount,
   bpm,
   activeSections,
@@ -349,12 +353,23 @@ export const SongsExportModal: React.FC<SongsExportModalProps> = ({
 
             {isExportingWav ? (
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs font-semibold text-[#0284C7]">
+                <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#0284C7]">
                   <span className="flex items-center gap-1.5">
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     Capture audio haute qualité en cours…
                   </span>
-                  <span className="font-mono-tabular">{Math.round(exportProgress)}%</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono-tabular">{Math.round(exportProgress)}%</span>
+                    {onCancelExportWav && (
+                      <button
+                        type="button"
+                        onClick={onCancelExportWav}
+                        className="px-2 py-0.5 rounded bg-[#FEE2E2] hover:bg-[#FECACA] text-[#B91C1C] text-[10px] font-bold cursor-pointer"
+                      >
+                        Annuler
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="w-full h-2.5 rounded-full bg-[#DCE4ED] overflow-hidden">
                   <div
@@ -364,25 +379,32 @@ export const SongsExportModal: React.FC<SongsExportModalProps> = ({
                 </div>
               </div>
             ) : (
-              <button
-                type="button"
-                disabled={eventCount === 0}
-                onClick={() => onExportWav(exportBars)}
-                title="Exporter en WAV (touche W)"
-                className="w-full h-9 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-45 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
-              >
-                <Download className="w-4 h-4" />
-                <span>
-                  {eventCount === 0
-                    ? 'Ajoutez au moins un son dans la boucle pour exporter'
-                    : `Exporter « ${currentSongName.trim() || 'Mon morceau'} » en WAV`}
-                </span>
-                {eventCount > 0 && (
-                  <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-white/20 text-white">
-                    W
-                  </kbd>
+              <div className="space-y-1.5">
+                {exportError && (
+                  <div className="rounded-lg bg-[#FEE2E2] border border-[#EF4444]/40 px-2.5 py-1.5 text-[11px] font-medium text-[#991B1B]">
+                    {exportError}
+                  </div>
                 )}
-              </button>
+                <button
+                  type="button"
+                  disabled={eventCount === 0}
+                  onClick={() => onExportWav(exportBars)}
+                  title="Exporter en WAV (touche W)"
+                  className="w-full h-9 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-45 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>
+                    {eventCount === 0
+                      ? 'Ajoutez au moins un son dans la boucle pour exporter'
+                      : `Exporter « ${currentSongName.trim() || 'Mon morceau'} » en WAV`}
+                  </span>
+                  {eventCount > 0 && (
+                    <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-white/20 text-white">
+                      W
+                    </kbd>
+                  )}
+                </button>
+              </div>
             )}
           </div>
 

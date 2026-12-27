@@ -179,9 +179,11 @@ class KlaSynthAudioEngine {
   >();
   private lastStyloMonoAttackTime = 0;
 
-  // WAV capture state
-  private captureNode: ScriptProcessorNode | null = null;
+  // WAV capture state (AudioWorklet lossless stereo PCM + Tone.Recorder fallback)
+  private captureWorkletLoadedCtx: WeakSet<object> = new WeakSet();
+  private captureWorkletNode: AudioWorkletNode | null = null;
   private captureMuteGain: GainNode | null = null;
+  private captureRecorder: Tone.Recorder | null = null;
   private captureLeft: Float32Array[] = [];
   private captureRight: Float32Array[] = [];
   private captureSampleRate = 44100;
@@ -1214,51 +1216,120 @@ class KlaSynthAudioEngine {
     }
   }
 
-  // ---- WAV Live Loop Capture ----
-  public startWavCapture(): void {
+  // ---- WAV Live Loop Capture (AudioWorklet lossless stereo PCM + Tone.Recorder fallback) ----
+  public async startWavCapture(): Promise<void> {
     if (!this.graphReady) this.initMasterGraph();
-    if (!this.masterOut || this.isCapturingWav) return;
+    if (!this.masterOut) return;
+    if (this.isCapturingWav) {
+      this.abortWavCapture();
+    }
 
-    const rawCtx = Tone.getContext().rawContext as AudioContext;
-    this.captureSampleRate = rawCtx.sampleRate;
+    const toneCtx = Tone.getContext();
+    const rawCtx = toneCtx.rawContext as AudioContext;
+    this.captureSampleRate = rawCtx.sampleRate || 44100;
     this.captureLeft = [];
     this.captureRight = [];
-
-    const processor = rawCtx.createScriptProcessor(4096, 2, 2);
-    const silentGain = rawCtx.createGain();
-    silentGain.gain.value = 0;
-
-    processor.onaudioprocess = (ev) => {
-      if (!this.isCapturingWav) return;
-      const inL = ev.inputBuffer.getChannelData(0);
-      const inR = ev.inputBuffer.numberOfChannels > 1 ? ev.inputBuffer.getChannelData(1) : inL;
-      this.captureLeft.push(new Float32Array(inL));
-      this.captureRight.push(new Float32Array(inR));
-    };
-
-    // Tap right after masterOut (includes mastering compressor, soft-clipper & reverb, excludes metronome)
-    Tone.connect(this.masterOut, processor);
-    processor.connect(silentGain);
-    silentGain.connect(rawCtx.destination);
-
-    this.captureNode = processor;
-    this.captureMuteGain = silentGain;
     this.isCapturingWav = true;
+
+    // 1. Primary path: modern AudioWorkletNode (100% compatible with Tone.js v15, zero main-thread glitches)
+    const canUseWorklet =
+      typeof rawCtx.audioWorklet !== 'undefined' &&
+      typeof toneCtx.addAudioWorkletModule === 'function' &&
+      typeof toneCtx.createAudioWorkletNode === 'function';
+
+    if (canUseWorklet) {
+      try {
+        if (!this.captureWorkletLoadedCtx.has(rawCtx)) {
+          const processorCode = `
+            class KlasynthWavCaptureProcessor extends AudioWorkletProcessor {
+              process(inputs) {
+                const input = inputs[0];
+                if (input && input.length > 0 && input[0] && input[0].length > 0) {
+                  const ch0 = input[0];
+                  const ch1 = input.length > 1 && input[1] && input[1].length > 0 ? input[1] : ch0;
+                  const left = new Float32Array(ch0.length);
+                  left.set(ch0);
+                  const right = new Float32Array(ch1.length);
+                  right.set(ch1);
+                  this.port.postMessage([left, right], [left.buffer, right.buffer]);
+                }
+                return true;
+              }
+            }
+            registerProcessor('klasynth-wav-capture', KlasynthWavCaptureProcessor);
+          `;
+          const blobUrl = URL.createObjectURL(
+            new Blob([processorCode], { type: 'application/javascript' })
+          );
+          try {
+            await toneCtx.addAudioWorkletModule(blobUrl);
+            this.captureWorkletLoadedCtx.add(rawCtx);
+          } finally {
+            URL.revokeObjectURL(blobUrl);
+          }
+        }
+
+        const workletNode = toneCtx.createAudioWorkletNode('klasynth-wav-capture', {
+          numberOfInputs: 1,
+          numberOfOutputs: 1,
+          channelCount: 2,
+          channelCountMode: 'explicit',
+          channelInterpretation: 'speakers',
+        });
+
+        workletNode.port.onmessage = (ev: MessageEvent) => {
+          if (!this.isCapturingWav) return;
+          const data = ev.data as [Float32Array, Float32Array] | undefined;
+          if (data && data[0] && data[1]) {
+            this.captureLeft.push(data[0]);
+            this.captureRight.push(data[1]);
+          }
+        };
+
+        const silentGain = rawCtx.createGain();
+        silentGain.gain.value = 0;
+
+        // Tap right after masterOut (includes mastering compressor, soft-clipper & reverb, excludes metronome)
+        Tone.connect(this.masterOut, workletNode);
+        workletNode.connect(silentGain);
+        silentGain.connect(rawCtx.destination);
+
+        this.captureWorkletNode = workletNode;
+        this.captureMuteGain = silentGain;
+        return;
+      } catch {
+        // Fall through cleanly to Tone.Recorder fallback
+        this.disconnectWorkletCapture();
+      }
+    }
+
+    // 2. Fallback path: Tone.Recorder (MediaRecorder) decoded back to true uncompressed 16-bit PCM WAV
+    const recorder = new Tone.Recorder();
+    this.masterOut.connect(recorder);
+    await recorder.start();
+    this.captureRecorder = recorder;
   }
 
-  public stopWavCapture(): Blob {
-    this.isCapturingWav = false;
-    if (this.captureNode && this.masterOut) {
+  private disconnectWorkletCapture(): void {
+    if (this.captureWorkletNode) {
       try {
-        Tone.disconnect(this.masterOut, this.captureNode);
+        this.captureWorkletNode.port.onmessage = null;
       } catch {
         // Ignore
       }
+      if (this.masterOut) {
+        try {
+          Tone.disconnect(this.masterOut, this.captureWorkletNode);
+        } catch {
+          // Ignore
+        }
+      }
       try {
-        this.captureNode.disconnect();
+        this.captureWorkletNode.disconnect();
       } catch {
         // Ignore
       }
+      this.captureWorkletNode = null;
     }
     if (this.captureMuteGain) {
       try {
@@ -1266,18 +1337,90 @@ class KlaSynthAudioEngine {
       } catch {
         // Ignore
       }
+      this.captureMuteGain = null;
     }
-    this.captureNode = null;
-    this.captureMuteGain = null;
+  }
 
-    const wavBlob = encodeStereoPcmToWav(
+  public abortWavCapture(): void {
+    this.isCapturingWav = false;
+    this.disconnectWorkletCapture();
+    if (this.captureRecorder) {
+      const rec = this.captureRecorder;
+      this.captureRecorder = null;
+      try {
+        if (this.masterOut) this.masterOut.disconnect(rec);
+      } catch {
+        // Ignore
+      }
+      try {
+        if (rec.state === 'started') {
+          void rec.stop().catch(() => {});
+        }
+        rec.dispose();
+      } catch {
+        // Ignore
+      }
+    }
+    this.captureLeft = [];
+    this.captureRight = [];
+  }
+
+  public async stopWavCapture(): Promise<Blob> {
+    this.isCapturingWav = false;
+
+    // AudioWorklet path
+    if (this.captureWorkletNode) {
+      this.disconnectWorkletCapture();
+      const wavBlob = encodeStereoPcmToWav(
+        this.captureLeft,
+        this.captureRight,
+        this.captureSampleRate
+      );
+      this.captureLeft = [];
+      this.captureRight = [];
+      return wavBlob;
+    }
+
+    // Tone.Recorder fallback path -> decode recorded audio into real stereo 16-bit PCM WAV
+    if (this.captureRecorder) {
+      const rec = this.captureRecorder;
+      this.captureRecorder = null;
+      let recordedBlob: Blob | null = null;
+      try {
+        recordedBlob = await rec.stop();
+      } finally {
+        try {
+          if (this.masterOut) this.masterOut.disconnect(rec);
+        } catch {
+          // Ignore
+        }
+        try {
+          rec.dispose();
+        } catch {
+          // Ignore
+        }
+      }
+      if (recordedBlob && recordedBlob.size > 0) {
+        try {
+          const arrayBuf = await recordedBlob.arrayBuffer();
+          const audioBuf = await Tone.getContext().decodeAudioData(arrayBuf);
+          const left = audioBuf.getChannelData(0);
+          const right = audioBuf.numberOfChannels > 1 ? audioBuf.getChannelData(1) : left;
+          return encodeStereoPcmToWav([left], [right], audioBuf.sampleRate);
+        } catch {
+          return recordedBlob;
+        }
+      }
+    }
+
+    const emptyWav = encodeStereoPcmToWav(
       this.captureLeft,
       this.captureRight,
       this.captureSampleRate
     );
     this.captureLeft = [];
     this.captureRight = [];
-    return wavBlob;
+    return emptyWav;
   }
 
   private applyInstrumentOctave(instrument: InstrumentId, note: string): string {
