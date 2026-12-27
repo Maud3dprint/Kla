@@ -14,6 +14,7 @@ interface OutputDeviceOption {
 
 export const AudioOutputModal: React.FC<AudioOutputModalProps> = ({ open, onClose }) => {
   const [mode, setMode] = useState<AudioOutputMode>(() => audioEngine.getOutputMode());
+  const [masterVolume, setMasterVolume] = useState<number>(() => audioEngine.getMasterVolume());
   const [devices, setDevices] = useState<OutputDeviceOption[]>([]);
   const [selectedSink, setSelectedSink] = useState<string>(() => audioEngine.getAudioSinkId());
   const [feedback, setFeedback] = useState<string>('');
@@ -37,6 +38,7 @@ export const AudioOutputModal: React.FC<AudioOutputModalProps> = ({ open, onClos
   useEffect(() => {
     if (!open) return;
     setMode(audioEngine.getOutputMode());
+    setMasterVolume(audioEngine.getMasterVolume());
     setSelectedSink(audioEngine.getAudioSinkId());
     setFeedback('');
     void loadDevices();
@@ -53,6 +55,11 @@ export const AudioOutputModal: React.FC<AudioOutputModalProps> = ({ open, onClos
 
   if (!open) return null;
 
+  const handleMasterVolumeChange = (val: number) => {
+    setMasterVolume(val);
+    audioEngine.setMasterVolume(val);
+  };
+
   const handleSelectMode = async (nextMode: AudioOutputMode) => {
     await audioEngine.setOutputMode(nextMode);
     setMode(nextMode);
@@ -60,7 +67,7 @@ export const AudioOutputModal: React.FC<AudioOutputModalProps> = ({ open, onClos
     setFeedback(
       nextMode === 'media'
         ? 'Mode Compatible PC (comme YouTube) activé ! Accord test envoyé.'
-        : 'Mode Direct faible latence activé ! Accord test envoyé.'
+        : 'Mode Direct haute qualité activé ! Accord test envoyé.'
     );
   };
 
@@ -71,7 +78,7 @@ export const AudioOutputModal: React.FC<AudioOutputModalProps> = ({ open, onClos
     setFeedback(
       ok
         ? 'Sortie haut-parleur mise à jour — accord test envoyé.'
-        : 'Sortie sélectionnée — essayez le bouton Tester le son.'
+        : 'Sortie sélectionnée — essayez le bouton Tester le Piano.'
     );
   };
 
@@ -84,7 +91,7 @@ export const AudioOutputModal: React.FC<AudioOutputModalProps> = ({ open, onClos
     const ok = await audioEngine.playDirectHtmlBeep();
     setFeedback(
       ok
-        ? 'Son test « mode YouTube » envoyé ! Si vous l’entendez, activez le Mode Compatible PC ci-dessus.'
+        ? 'Son test « mode YouTube » envoyé ! Si vous l’entendez, activez le Mode Compatible PC ci-dessous.'
         : 'Lecture bloquée par le navigateur — cliquez à nouveau.'
     );
   };
@@ -95,16 +102,16 @@ export const AudioOutputModal: React.FC<AudioOutputModalProps> = ({ open, onClos
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-2xl bg-[#E6ECF2] border border-[#BDCAD7] p-4 sm:p-5 shadow-2xl text-[#17212E] space-y-3.5"
+        className="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-2xl bg-[#E6ECF2] border border-[#BDCAD7] p-4 sm:p-5 shadow-2xl text-[#17212E] space-y-3.5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3 pb-2.5 border-b border-[#C6D2DE]">
           <div className="flex items-center gap-2">
             <Volume2 className="w-5 h-5 text-[#0284C7]" />
             <div>
-              <h2 className="text-base font-bold leading-tight">Sortie Son &amp; Dépannage PC</h2>
+              <h2 className="text-base font-bold leading-tight">Volume Studio &amp; Sortie Son PC</h2>
               <p className="text-[11px] text-[#475569]">
-                Si l&apos;onde bouge mais que votre PC reste silencieux
+                Son clair anti-grésillement, amplification et choix du casque
               </p>
             </div>
           </div>
@@ -118,30 +125,42 @@ export const AudioOutputModal: React.FC<AudioOutputModalProps> = ({ open, onClos
           </button>
         </div>
 
+        {/* Amplification Studio (Volume général sans grésillement) */}
+        <div className="rounded-xl bg-[#EFF3F7] border border-[#BDCAD7] p-3 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="master-volume-range" className="text-xs font-bold text-[#17212E]">
+              1. Volume général Studio (anti-saturation)
+            </label>
+            <span className="font-mono-tabular text-xs font-extrabold text-[#0284C7]">
+              {masterVolume}%
+            </span>
+          </div>
+          <input
+            id="master-volume-range"
+            type="range"
+            min={50}
+            max={200}
+            step={5}
+            value={masterVolume}
+            onChange={(e) => handleMasterVolumeChange(Number(e.target.value))}
+            className="w-full accent-[#0284C7] cursor-pointer"
+          />
+          <div className="flex items-center justify-between text-[10px] text-[#475569]">
+            <span>Doux (50%)</span>
+            <button
+              type="button"
+              onClick={() => handleMasterVolumeChange(140)}
+              className="text-[#0284C7] font-bold hover:underline cursor-pointer"
+            >
+              Recommandé (140%)
+            </button>
+            <span>Fort (200%)</span>
+          </div>
+        </div>
+
         {/* Choix du mode de sortie audio */}
         <div className="space-y-2">
-          <div className="text-xs font-bold text-[#334155]">1. Mode de sortie audio</div>
-
-          <button
-            type="button"
-            onClick={() => void handleSelectMode('media')}
-            className={`w-full text-left p-3 rounded-xl border transition-colors cursor-pointer flex items-start justify-between gap-2 ${
-              mode === 'media'
-                ? 'bg-[#E0F2FE] border-[#0284C7] ring-1 ring-[#0284C7]'
-                : 'bg-[#EFF3F7] hover:bg-[#DFE7EF] border-[#BDCAD7]'
-            }`}
-          >
-            <div className="space-y-0.5">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-[#0C4A6E]">
-                <Laptop className="w-3.5 h-3.5 text-[#0284C7]" />
-                <span>Mode Compatible PC (comme YouTube)</span>
-              </div>
-              <p className="text-[11px] text-[#334155] leading-snug">
-                Recommandé si YouTube a du son mais pas KlaSynth sur Windows. Passe par le même canal audio que les vidéos.
-              </p>
-            </div>
-            {mode === 'media' && <Check className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />}
-          </button>
+          <div className="text-xs font-bold text-[#334155]">2. Mode de sortie audio</div>
 
           <button
             type="button"
@@ -155,13 +174,34 @@ export const AudioOutputModal: React.FC<AudioOutputModalProps> = ({ open, onClos
             <div className="space-y-0.5">
               <div className="flex items-center gap-1.5 text-xs font-bold text-[#17212E]">
                 <Speaker className="w-3.5 h-3.5 text-[#059669]" />
-                <span>Mode Direct (faible latence · défaut)</span>
+                <span>Mode Direct Haute Qualité (recommandé)</span>
               </div>
               <p className="text-[11px] text-[#475569] leading-snug">
-                Idéal sur téléphone Android et sur les PC où le son marche déjà normalement.
+                Son le plus pur et sans grésillement sur PC, casque et téléphone.
               </p>
             </div>
             {mode === 'direct' && <Check className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleSelectMode('media')}
+            className={`w-full text-left p-3 rounded-xl border transition-colors cursor-pointer flex items-start justify-between gap-2 ${
+              mode === 'media'
+                ? 'bg-[#E0F2FE] border-[#0284C7] ring-1 ring-[#0284C7]'
+                : 'bg-[#EFF3F7] hover:bg-[#DFE7EF] border-[#BDCAD7]'
+            }`}
+          >
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-[#0C4A6E]">
+                <Laptop className="w-3.5 h-3.5 text-[#0284C7]" />
+                <span>Mode Compatible PC (canal YouTube)</span>
+              </div>
+              <p className="text-[11px] text-[#334155] leading-snug">
+                À activer uniquement si votre PC n&apos;émet aucun son en Mode Direct.
+              </p>
+            </div>
+            {mode === 'media' && <Check className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />}
           </button>
         </div>
 
@@ -170,7 +210,7 @@ export const AudioOutputModal: React.FC<AudioOutputModalProps> = ({ open, onClos
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <label htmlFor="audio-sink-select" className="text-xs font-bold text-[#334155]">
-                2. Choisir vos haut-parleurs / casque
+                3. Choisir vos haut-parleurs / casque
               </label>
               <button
                 type="button"
@@ -193,6 +233,9 @@ export const AudioOutputModal: React.FC<AudioOutputModalProps> = ({ open, onClos
                 </option>
               ))}
             </select>
+            <p className="text-[10px] text-[#475569] leading-snug">
+              Astuce casque Bluetooth Windows : choisissez toujours <strong>Stereo / Casque</strong> (jamais <em>Mains libres / Hands-Free</em> qui fait grésiller).
+            </p>
           </div>
         )}
 
