@@ -80,6 +80,13 @@ import { MidiImportPickerModal } from './components/MidiImportPickerModal';
 import { GuidedGameBar } from './components/GuidedGameBar';
 import { GuidedGameWorkspace } from './components/GuidedGameWorkspace';
 import { AiCoachContextSnapshot, AiCoachDrawer } from './components/AiCoachDrawer';
+import { GiftBuilderModal } from './components/GiftBuilderModal';
+import { GiftEnvelopeExperience } from './components/GiftEnvelopeExperience';
+import {
+  clearGiftParamFromUrl,
+  decodeGiftEnvelopeFromLocation,
+  GiftEnvelopeConfig,
+} from './utils/giftEnvelope';
 import {
   getGameChapter,
   GUIDED_GAME_LESSONS,
@@ -333,6 +340,7 @@ export default function App() {
   const [guideOpen, setGuideOpen] = useState<boolean>(false);
   const [tourOpen, setTourOpen] = useState<boolean>(() => {
     try {
+      if (decodeGiftEnvelopeFromLocation()) return false;
       return localStorage.getItem(TOUR_STORAGE_KEY) !== '1';
     } catch {
       return true;
@@ -454,6 +462,11 @@ export default function App() {
   const gameDirectBoardHitsRef = useRef<number>(0);
   const gameExploredSoundRef = useRef<boolean>(false);
   const [aiCoachOpen, setAiCoachOpen] = useState<boolean>(false);
+  const [giftBuilderOpen, setGiftBuilderOpen] = useState<boolean>(false);
+  const [activeGiftEnvelope, setActiveGiftEnvelope] = useState<GiftEnvelopeConfig | null>(() =>
+    decodeGiftEnvelopeFromLocation()
+  );
+  const [isGiftPreview, setIsGiftPreview] = useState<boolean>(false);
   const gameBaseSectionsCountRef = useRef<number>(2);
   const gameVisitedSectionsRef = useRef<Set<SectionId>>(new Set(['A']));
   const gameBaseEventCountRef = useRef<number>(0);
@@ -485,6 +498,8 @@ export default function App() {
     cloudSyncOpen ||
     arrangerOpen ||
     tablatureOpen ||
+    giftBuilderOpen ||
+    activeGiftEnvelope !== null ||
     pendingMidiPreview !== null;
 
   const scale = useMemo(() => getScaleById(scaleId), [scaleId]);
@@ -606,6 +621,7 @@ export default function App() {
     setCloudSyncOpen(false);
     setArrangerOpen(false);
     setTablatureOpen(false);
+    setGiftBuilderOpen(false);
     setPendingMidiPreview(null);
   }, []);
 
@@ -3462,6 +3478,24 @@ export default function App() {
     return () => window.removeEventListener('hashchange', consumeHashShare);
   }, []);
 
+  // Detect digital gift envelope links (?cadeau=... or #cadeau=...)
+  useEffect(() => {
+    const syncGiftFromUrl = () => {
+      const detected = decodeGiftEnvelopeFromLocation();
+      if (detected) {
+        setActiveGiftEnvelope(detected);
+        setIsGiftPreview(false);
+        setTourOpen(false);
+      }
+    };
+    window.addEventListener('hashchange', syncGiftFromUrl);
+    window.addEventListener('popstate', syncGiftFromUrl);
+    return () => {
+      window.removeEventListener('hashchange', syncGiftFromUrl);
+      window.removeEventListener('popstate', syncGiftFromUrl);
+    };
+  }, []);
+
   const handleRefreshEmailVerification = useCallback(async (): Promise<boolean> => {
     const u = auth.currentUser;
     if (!u) return false;
@@ -4991,6 +5025,10 @@ export default function App() {
           hasPendingRemoteSync={Boolean(pendingRemoteWorkspace)}
           desktopSidebarOpen={desktopSidebarOpen}
           onToggleDesktopSidebar={() => setDesktopSidebarOpen((prev) => !prev)}
+          onOpenGiftBuilder={() => {
+            closeAllOverlays();
+            setGiftBuilderOpen(true);
+          }}
           customSampleCount={Object.keys(customSamples).length}
         />
 
@@ -5519,11 +5557,68 @@ export default function App() {
         onConfirm={handleConfirmMidiImport}
       />
 
-      <AiCoachDrawer
-        open={aiCoachOpen}
-        onOpenChange={setAiCoachOpen}
-        context={aiCoachContext}
+      {!activeGiftEnvelope && (
+        <AiCoachDrawer
+          open={aiCoachOpen}
+          onOpenChange={setAiCoachOpen}
+          context={aiCoachContext}
+        />
+      )}
+
+      <GiftBuilderModal
+        open={giftBuilderOpen}
+        onClose={() => setGiftBuilderOpen(false)}
+        onPreviewGift={(giftCfg) => {
+          setGiftBuilderOpen(false);
+          setActiveGiftEnvelope(giftCfg);
+          setIsGiftPreview(true);
+        }}
       />
+
+      {activeGiftEnvelope && (
+        <GiftEnvelopeExperience
+          config={activeGiftEnvelope}
+          isPreview={isGiftPreview}
+          onBackToBuilder={
+            isGiftPreview
+              ? () => {
+                  setActiveGiftEnvelope(null);
+                  setIsGiftPreview(false);
+                  setGiftBuilderOpen(true);
+                }
+              : undefined
+          }
+          onEnterStudio={() => {
+            if (!isGiftPreview) {
+              clearGiftParamFromUrl();
+              try {
+                localStorage.setItem(TOUR_STORAGE_KEY, '1');
+              } catch {
+                // ignore
+              }
+            }
+            setActiveGiftEnvelope(null);
+            setIsGiftPreview(false);
+            setTourOpen(false);
+            setGameOpen(false);
+            setViewMode('play');
+          }}
+          onStartGuidedGame={() => {
+            if (!isGiftPreview) {
+              clearGiftParamFromUrl();
+              try {
+                localStorage.setItem(TOUR_STORAGE_KEY, '1');
+              } catch {
+                // ignore
+              }
+            }
+            setActiveGiftEnvelope(null);
+            setIsGiftPreview(false);
+            setTourOpen(false);
+            handleStartGameFromGuide(0);
+          }}
+        />
+      )}
 
       <OfflineIndicator />
     </>

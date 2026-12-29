@@ -5,6 +5,7 @@ import {
   Disc3,
   FolderOpen,
   Gamepad2,
+  Gift,
   Grid2x2,
   Guitar,
   HelpCircle,
@@ -68,6 +69,7 @@ interface TopTransportDeckProps {
   hasPendingRemoteSync: boolean;
   desktopSidebarOpen: boolean;
   onToggleDesktopSidebar: () => void;
+  onOpenGiftBuilder: () => void;
   customSampleCount: number;
 }
 
@@ -105,6 +107,7 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
   hasPendingRemoteSync,
   desktopSidebarOpen,
   onToggleDesktopSidebar,
+  onOpenGiftBuilder,
   customSampleCount,
 }) => {
   const [presetCursor, setPresetCursor] = useState(0);
@@ -728,6 +731,17 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
         >
           <Gamepad2 className="w-3.5 h-3.5 [@media(max-height:540px)]:w-3 [@media(max-height:540px)]:h-3" />
           <span className="hidden xl:inline landscape-hide">Jeu</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenGiftBuilder}
+          title="Préparer et envoyer l’enveloppe cadeau numérique (liens téléphone & ordinateur)"
+          aria-label="Enveloppe cadeau"
+          className="flex items-center justify-center gap-1 h-8 [@media(max-height:540px)]:h-6 px-1.5 rounded-md border border-[#D4B5A9] bg-[#FDF5F2] hover:bg-[#F7E5DF] text-[#782132] text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Gift className="w-3.5 h-3.5 [@media(max-height:540px)]:w-3 [@media(max-height:540px)]:h-3" />
+          <span className="hidden xl:inline landscape-hide">Cadeau</span>
         </button>
 
         <button

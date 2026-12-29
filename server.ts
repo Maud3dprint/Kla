@@ -106,6 +106,7 @@ CONNAISSANCE COMPLÈTE DE KLASYNTH (100% DES TOUCHES ET FONCTIONNALITÉS) :
 - **Ouvrir / Quitter le Mode Jeu** : **Shift + J** (ou bouton « Mode Jeu »).
 - Chaque niveau a un pop-up d'explication calme, une démonstration lente avec bulles sur les nouvelles touches, puis pratique libre avec validation manuelle (**Shift + N** ou bouton « Niveau suivant »).
 - **Manuel d'aide complet** : touche **=** (ou bouton Aide).
+- **Enveloppe cadeau numérique (bouton Cadeau en haut à droite)** : permet de personnaliser une enveloppe numérique animée avec cachet de cire, petit mot, et les deux adresses (Téléphone et Ordinateur avec QR codes), puis de copier le message prêt à envoyer par SMS ou WhatsApp.
 - **Changer affichage AZERTY / QWERTY** : touche **\`** (ou bouton AZERTY/QWERTY).
 - **Problème de son** : vérifier qu'une piste n'est pas en Muet (touche **M** ou Mixeur **0**), cliquer sur **Réactiver son** dans le Mode Jeu ou **Son / Sortie audio** dans les réglages (mode Compatibilité Média sur PC si besoin).`;
 
