@@ -3,10 +3,13 @@ import {
   Check,
   Download,
   FilePlus2,
+  FileText,
   FolderOpen,
   Loader2,
+  Music,
   Save,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import { getScaleById } from '../data/musicTheory';
@@ -28,6 +31,9 @@ interface SongsExportModalProps {
   exportError?: string;
   onExportWav: (cycles: number) => void;
   onCancelExportWav?: () => void;
+  onImportMidiFile?: (file: File) => Promise<string | null>;
+  onExportMidi?: () => void;
+  onOpenTablature?: () => void;
   eventCount: number;
   bpm: number;
   activeSections: SectionId[];
@@ -57,14 +63,19 @@ export const SongsExportModal: React.FC<SongsExportModalProps> = ({
   exportError,
   onExportWav,
   onCancelExportWav,
+  onImportMidiFile,
+  onExportMidi,
+  onOpenTablature,
   eventCount,
   bpm,
   activeSections,
 }) => {
   const [exportBars, setExportBars] = useState<number>(2);
   const [justSaved, setJustSaved] = useState(false);
+  const [midiNotice, setMidiNotice] = useState<string>('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const midiFileRef = useRef<HTMLInputElement | null>(null);
 
   const triggerSave = useCallback(
     (asNew: boolean) => {
@@ -318,7 +329,9 @@ export const SongsExportModal: React.FC<SongsExportModalProps> = ({
                   Télécharger en fichier audio (.WAV)
                   {activeSections.length > 1 && (
                     <span className="ml-1.5 px-1.5 py-0.5 rounded bg-[#E0F2FE] text-[#0369A1] text-[10px]">
-                      {activeSections.join(' → ')} ({activeSections.length * 16} temps)
+                      {activeSections.length <= 8
+                        ? `${activeSections.join(' → ')} (${activeSections.length * 16} temps)`
+                        : `${activeSections.length} mesures · ${activeSections.slice(0, 6).join('→')}… (${activeSections.length * 16} temps)`}
                     </span>
                   )}
                 </div>
@@ -407,6 +420,87 @@ export const SongsExportModal: React.FC<SongsExportModalProps> = ({
               </div>
             )}
           </div>
+
+          {/* Bloc 2b : Importer / Exporter un fichier MIDI (.mid) en 1 clic */}
+          {(onImportMidiFile || onExportMidi) && (
+            <div className="rounded-xl bg-[#EFF3F7] border border-[#BDCAD7] p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Music className="w-4 h-4 text-[#059669] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-[#17212E]">
+                      Fichier MIDI (.mid)
+                    </div>
+                    <div className="text-[11px] text-[#475569]">
+                      Ouvrir un morceau .mid dans le Piano Roll ou exporter votre composition
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {onImportMidiFile && (
+                    <>
+                      <input
+                        ref={midiFileRef}
+                        type="file"
+                        accept=".mid,.midi,audio/midi,audio/x-midi"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          void onImportMidiFile(file).then((msg) => {
+                            if (msg) setMidiNotice(msg);
+                          });
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => midiFileRef.current?.click()}
+                        className="h-8 px-3 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>Importer .mid</span>
+                      </button>
+                    </>
+                  )}
+                  {onExportMidi && (
+                    <button
+                      type="button"
+                      disabled={eventCount === 0}
+                      onClick={() => {
+                        onExportMidi();
+                        setMidiNotice('Fichier MIDI (.mid) téléchargé !');
+                      }}
+                      className="h-8 px-3 rounded-lg bg-[#17212E] hover:bg-[#334155] disabled:opacity-45 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed transition-colors"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Exporter .mid</span>
+                    </button>
+                  )}
+                  {onOpenTablature && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenTablature();
+                      }}
+                      className="h-8 px-3 rounded-lg bg-[#D97706] hover:bg-[#B45309] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>Tablature</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {midiNotice && (
+                <div className="text-[11px] font-semibold text-[#065F46] bg-[#D1FAE5] border border-[#10B981]/40 rounded-lg px-2.5 py-1.5">
+                  {midiNotice}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Bloc 3 : Liste des morceaux sauvegardés */}
           <div className="space-y-2">

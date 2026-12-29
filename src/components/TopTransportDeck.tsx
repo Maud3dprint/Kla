@@ -4,11 +4,15 @@ import {
   Cloud,
   Disc3,
   FolderOpen,
+  Gamepad2,
   Grid2x2,
+  Guitar,
   HelpCircle,
   Keyboard,
   Loader2,
+  Maximize2,
   Mic,
+  Minimize2,
   PanelRight,
   Pause,
   Piano,
@@ -52,6 +56,10 @@ interface TopTransportDeckProps {
   onOpenMixer: () => void;
   onOpenSampleStudio: () => void;
   onOpenGuide: () => void;
+  realInstrumentOpen: boolean;
+  onToggleRealInstrument: () => void;
+  gameOpen: boolean;
+  onToggleGame: () => void;
   onOpenPocketLcd: () => void;
   onOpenCloudSync: () => void;
   onOpenAudioOutput: () => void;
@@ -85,6 +93,10 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
   onOpenMixer,
   onOpenSampleStudio,
   onOpenGuide,
+  realInstrumentOpen,
+  onToggleRealInstrument,
+  gameOpen,
+  onToggleGame,
   onOpenPocketLcd,
   onOpenCloudSync,
   onOpenAudioOutput,
@@ -96,22 +108,76 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
   customSampleCount,
 }) => {
   const [presetCursor, setPresetCursor] = useState(0);
+  const [presetAnchor, setPresetAnchor] = useState<{ left: number; top: number } | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const presetBtnRef = useRef<HTMLButtonElement | null>(null);
   const contrastText = getContrastText(activeColor);
 
+  const canFullscreen =
+    typeof document !== 'undefined' &&
+    Boolean(
+      document.fullscreenEnabled ||
+        (document as Document & { webkitFullscreenEnabled?: boolean }).webkitFullscreenEnabled
+    );
+
+  useEffect(() => {
+    const syncFs = () => {
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      setIsFullscreen(Boolean(document.fullscreenElement || doc.webkitFullscreenElement));
+    };
+    syncFs();
+    document.addEventListener('fullscreenchange', syncFs);
+    document.addEventListener('webkitfullscreenchange', syncFs);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFs);
+      document.removeEventListener('webkitfullscreenchange', syncFs);
+    };
+  }, []);
+
+  const handleToggleFullscreen = () => {
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    const root = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    try {
+      if (document.fullscreenElement || doc.webkitFullscreenElement) {
+        if (document.exitFullscreen) void document.exitFullscreen();
+        else if (doc.webkitExitFullscreen) void doc.webkitExitFullscreen();
+      } else {
+        if (root.requestFullscreen) void root.requestFullscreen();
+        else if (root.webkitRequestFullscreen) void root.webkitRequestFullscreen();
+      }
+    } catch {
+      // Ignore browser gesture/iframe fullscreen restrictions
+    }
+  };
+
   const kTab = getKeyLabel('Tab', keyboardLayout);
-  const kBracketL = getKeyLabel('BracketLeft', keyboardLayout);
-  const kBracketR = getKeyLabel('BracketRight', keyboardLayout);
   const kMinus = getKeyLabel('Minus', keyboardLayout);
   const kBackquote = getKeyLabel('Backquote', keyboardLayout);
 
   useEffect(() => {
     if (!presetMenuOpen) return;
     setPresetCursor(0);
+    if (presetBtnRef.current) {
+      const rect = presetBtnRef.current.getBoundingClientRect();
+      const left = Math.max(8, Math.min(rect.left, window.innerWidth - 296));
+      const top = Math.min(rect.bottom + 6, window.innerHeight - 240);
+      setPresetAnchor({ left, top });
+    }
 
     const handlePointerDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+      if (
+        menuRef.current &&
+        !menuRef.current.contains(e.target as Node) &&
+        presetBtnRef.current &&
+        !presetBtnRef.current.contains(e.target as Node)
+      ) {
         onSetPresetMenuOpen(false);
       }
     };
@@ -215,7 +281,7 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
   }, [isRecording, activeColor]);
 
   return (
-    <header className="shrink-0 bg-[#E6ECF2] border border-[#BDCAD7] rounded-xl px-2 sm:px-2.5 [@media(max-height:540px)]:px-1.5 py-1.5 [@media(max-height:540px)]:py-1 flex items-center justify-between gap-1 sm:gap-1.5 shadow-xs">
+    <header className="shrink-0 bg-[#E6ECF2] border border-[#BDCAD7] rounded-xl [@media(max-height:540px)]:rounded-lg px-1.5 sm:px-2.5 [@media(max-height:540px)]:px-1 py-1 [@media(max-height:540px)]:py-0.5 flex items-center justify-between gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar shadow-xs">
       {/* Zone Gauche : Mode Jouer/MIDI, Gamme, Rythmes, Morceaux/WAV, Mixeur, Bruitages */}
       <div className="flex items-center gap-1 min-w-0 shrink-0">
         <span className="text-sm font-bold tracking-tight text-[#17212E] whitespace-nowrap shrink-0 hidden xl:inline landscape-hide">
@@ -272,7 +338,7 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
             e.currentTarget.blur();
           }}
           aria-label="Choisir la gamme"
-          title={`Changer la gamme : touches ${kBracketL} et ${kBracketR}`}
+          title="Changer la gamme : touches O (précédente) et P (suivante)"
           className="h-8 [@media(max-height:540px)]:h-6 bg-[#EFF3F7] hover:bg-[#E2EAF2] border border-[#BDCAD7] focus:border-[#17212E] focus:outline-none rounded-md px-1 text-[11px] [@media(max-height:540px)]:text-[10px] font-semibold text-[#17212E] cursor-pointer max-w-[92px] sm:max-w-[126px] [@media(max-height:540px)]:max-w-[86px] truncate"
         >
           {SCALES.map((s) => (
@@ -283,8 +349,9 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
         </select>
 
         {/* Charger un rythme tout prêt (touche 8) */}
-        <div className="relative" ref={menuRef}>
+        <div className="relative shrink-0">
           <button
+            ref={presetBtnRef}
             type="button"
             onClick={() => onSetPresetMenuOpen(!presetMenuOpen)}
             title="Charger un rythme tout prêt (touche 8, puis ↑↓ et Entrée)"
@@ -306,7 +373,7 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
             />
             <span className="hidden xl:inline landscape-hide">Rythmes</span>
             <kbd
-              className={`font-mono-tabular text-[9px] font-bold px-1 rounded ${
+              className={`mobile-hide-kbd font-mono-tabular text-[9px] font-bold px-1 rounded ${
                 presetMenuOpen ? 'bg-white/20 text-white' : 'bg-[#D8E0E8] text-[#334155]'
               }`}
             >
@@ -315,7 +382,15 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
           </button>
 
           {presetMenuOpen && (
-            <div className="absolute left-0 top-9 z-50 w-72 rounded-xl bg-[#E6ECF2] border border-[#BDCAD7] shadow-xl p-1.5">
+            <div
+              ref={menuRef}
+              style={
+                presetAnchor
+                  ? { left: presetAnchor.left, top: presetAnchor.top }
+                  : { left: 8, top: 44 }
+              }
+              className="fixed z-50 w-72 max-h-[75dvh] overflow-y-auto rounded-xl bg-[#E6ECF2] border border-[#BDCAD7] shadow-xl p-1.5"
+            >
               <div className="px-2.5 py-1.5 text-[11px] font-semibold text-[#475569] border-b border-[#C2CFD9] flex items-center justify-between gap-2">
                 <span>Rythmes prêts à jouer</span>
                 <span className="font-mono-tabular text-[10px] text-[#334155]">↑↓ · Entrée · Échap</span>
@@ -375,7 +450,7 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
         >
           <FolderOpen className="w-3.5 h-3.5 [@media(max-height:540px)]:w-3 [@media(max-height:540px)]:h-3 text-[#059669]" />
           <span className="hidden lg:inline landscape-hide">WAV</span>
-          <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155]">
+          <kbd className="mobile-hide-kbd font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155]">
             9
           </kbd>
         </button>
@@ -389,7 +464,7 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
         >
           <Sliders className="w-3.5 h-3.5 [@media(max-height:540px)]:w-3 [@media(max-height:540px)]:h-3 text-[#0284C7]" />
           <span className="hidden xl:inline landscape-hide">Mixeur</span>
-          <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155]">
+          <kbd className="mobile-hide-kbd font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155]">
             0
           </kbd>
         </button>
@@ -408,7 +483,7 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
               {customSampleCount}
             </span>
           )}
-          <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#FCE7F3] text-[#9D174D]">
+          <kbd className="mobile-hide-kbd font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#FCE7F3] text-[#9D174D]">
             {kMinus}
           </kbd>
         </button>
@@ -478,7 +553,7 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
           )}
           <span className="hidden md:inline landscape-hide">{isPlaying ? 'Pause' : 'Lecture'}</span>
           <kbd
-            className={`font-mono-tabular text-[9px] font-bold px-1 rounded ${
+            className={`mobile-hide-kbd font-mono-tabular text-[9px] font-bold px-1 rounded ${
               isPlaying ? 'bg-white/20 text-white' : 'bg-[#D8E0E8] text-[#334155]'
             }`}
           >
@@ -501,7 +576,7 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
           />
           <span className="hidden lg:inline landscape-hide">{isRecording ? 'Enreg.' : 'Rec'}</span>
           <kbd
-            className={`font-mono-tabular text-[9px] font-bold px-1 rounded ${
+            className={`mobile-hide-kbd font-mono-tabular text-[9px] font-bold px-1 rounded ${
               isRecording ? 'bg-white/20 text-white' : 'bg-[#D8E0E8] text-[#334155]'
             }`}
           >
@@ -530,7 +605,7 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
             <VolumeX className="w-3.5 h-3.5 [@media(max-height:540px)]:w-3 [@media(max-height:540px)]:h-3" />
           )}
           <kbd
-            className={`font-mono-tabular text-[9px] font-bold px-1 rounded ${
+            className={`mobile-hide-kbd font-mono-tabular text-[9px] font-bold px-1 rounded ${
               metronomeOn ? 'bg-white/20 text-white' : 'bg-[#D8E0E8] text-[#334155]'
             }`}
           >
@@ -601,7 +676,59 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
           <span>Studio</span>
         </button>
 
+        {canFullscreen && (
+          <button
+            type="button"
+            onClick={handleToggleFullscreen}
+            title={
+              isFullscreen
+                ? 'Quitter le mode Plein écran'
+                : 'Passer en Plein écran (masque la barre du navigateur sur téléphone)'
+            }
+            aria-label={isFullscreen ? 'Quitter le plein écran' : 'Plein écran'}
+            className={`flex items-center justify-center h-8 [@media(max-height:540px)]:h-6 px-1.5 rounded-md border transition-colors shrink-0 cursor-pointer ${
+              isFullscreen
+                ? 'bg-[#17212E] border-[#17212E] text-white'
+                : 'bg-[#EFF3F7] hover:bg-[#DFE7EF] border-[#BDCAD7] text-[#17212E]'
+            }`}
+          >
+            {isFullscreen ? (
+              <Minimize2 className="w-3.5 h-3.5 [@media(max-height:540px)]:w-3 [@media(max-height:540px)]:h-3" />
+            ) : (
+              <Maximize2 className="w-3.5 h-3.5 [@media(max-height:540px)]:w-3 [@media(max-height:540px)]:h-3" />
+            )}
+          </button>
+        )}
+
         <PWAInstallButton />
+
+        <button
+          type="button"
+          onClick={onToggleRealInstrument}
+          title="Mode Vrai Instrument : manche guitare/ukulélé, kalimba et piano en direct (Shift + G)"
+          className={`flex items-center justify-center gap-1 h-8 [@media(max-height:540px)]:h-6 px-1.5 rounded-md border text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            realInstrumentOpen
+              ? 'bg-[#B45309] border-[#92400E] text-white shadow-xs'
+              : 'bg-[#EFF3F7] hover:bg-[#DFE7EF] border-[#BDCAD7] text-[#17212E]'
+          }`}
+        >
+          <Guitar className="w-3.5 h-3.5 [@media(max-height:540px)]:w-3 [@media(max-height:540px)]:h-3" />
+          <span className="hidden xl:inline landscape-hide">Manche</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onToggleGame}
+          title="Mode Jeu progressif pas à pas (raccourci Shift + J)"
+          className={`flex items-center justify-center gap-1 h-8 [@media(max-height:540px)]:h-6 px-1.5 rounded-md border text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            gameOpen
+              ? 'bg-[#059669] border-[#047857] text-white shadow-xs'
+              : 'bg-[#EFF3F7] hover:bg-[#DFE7EF] border-[#BDCAD7] text-[#17212E]'
+          }`}
+        >
+          <Gamepad2 className="w-3.5 h-3.5 [@media(max-height:540px)]:w-3 [@media(max-height:540px)]:h-3" />
+          <span className="hidden xl:inline landscape-hide">Jeu</span>
+        </button>
 
         <button
           type="button"
@@ -614,7 +741,7 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
             className="w-3.5 h-3.5 [@media(max-height:540px)]:w-3 [@media(max-height:540px)]:h-3"
             style={{ color: contrastText === '#17212E' ? '#B45309' : activeColor }}
           />
-          <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155]">
+          <kbd className="mobile-hide-kbd font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155]">
             =
           </kbd>
         </button>

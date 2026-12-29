@@ -22,6 +22,11 @@ import {
   ScaleDefinition,
   TechnoPadId,
 } from '../types/music';
+import {
+  getChordKeyGuideBadge,
+  getMelodyKeyGuideBadge,
+  RealInstrumentView,
+} from '../utils/realInstrumentGuide';
 
 interface PerformanceKeyboardDeckProps {
   scale: ScaleDefinition;
@@ -45,6 +50,8 @@ interface PerformanceKeyboardDeckProps {
   onTriggerDrumCombo: (index: number, code: string) => void;
   onTriggerTechno: (padId: TechnoPadId, code: string) => void;
   onTriggerTechnoCombo: (index: number, code: string) => void;
+  realInstrumentView?: RealInstrumentView | null;
+  onHoverGuideCue?: (notes: string[], chordSymbol: string | null) => void;
 }
 
 const DRUM_COMBO_PADS = [
@@ -95,6 +102,8 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
   onTriggerDrumCombo,
   onTriggerTechno,
   onTriggerTechnoCombo,
+  realInstrumentView = null,
+  onHoverGuideCue,
 }) => {
   const isDrums = activeInstrument === 'drums';
   const isTechno = activeInstrument === 'techno_kick';
@@ -160,12 +169,12 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
     <section
       data-tour-id="keyboard-deck"
       aria-label="Clavier pour jouer les accords et la mélodie"
-      className="flex-1 min-h-0 flex flex-col gap-1.5 [@media(max-height:540px)]:gap-1 overflow-hidden"
+      className="flex-1 min-h-[118px] sm:min-h-0 flex flex-col gap-1.5 [@media(max-height:540px)]:gap-0.5 overflow-hidden"
     >
       {/* Ligne du haut : 6 Accords (ou Rythmes doubles / Combos Techno / Effets vitesse Bruitages) */}
       <div className="flex-1 min-h-0 flex flex-col gap-1 [@media(max-height:540px)]:gap-0.5 overflow-hidden">
         <div className="shrink-0 flex items-center justify-between gap-1.5 px-0.5 flex-nowrap">
-          <span className="text-[11px] [@media(max-height:540px)]:text-[10px] font-bold text-[#334155] flex items-center gap-1.5 truncate">
+          <span className="text-[11px] [@media(max-height:540px)]:text-[9px] font-bold text-[#334155] flex items-center gap-1.5 truncate">
             <span className="truncate">
               {isDrums
                 ? `3. Rythmes (${chordKeysText})`
@@ -176,7 +185,7 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                     : `3. Accords (${chordKeysText})`}
             </span>
             <span
-              className="px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded text-[10px] font-bold shrink-0"
+              className="px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded text-[10px] [@media(max-height:540px)]:text-[9px] font-bold shrink-0"
               style={{ backgroundColor: color, color: contrastText }}
             >
               {instInfo.shortName}
@@ -198,7 +207,7 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                     onClick={() => onChangeArpMode(m.id)}
                     title={`${m.hint} (touche V)`}
                     style={active ? { backgroundColor: color, color: contrastText } : undefined}
-                    className={`px-2 [@media(max-height:540px)]:px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded text-[10px] transition-colors whitespace-nowrap cursor-pointer ${
+                    className={`px-2 [@media(max-height:540px)]:px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded text-[10px] [@media(max-height:540px)]:text-[9px] transition-colors whitespace-nowrap cursor-pointer ${
                       active ? 'font-bold' : 'font-semibold text-[#475569] hover:text-[#17212E]'
                     }`}
                   >
@@ -206,14 +215,14 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                   </button>
                 );
               })}
-              <kbd className="font-mono-tabular text-[8px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155]">
+              <kbd className="mobile-hide-kbd font-mono-tabular text-[8px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155]">
                 V
               </kbd>
             </div>
           )}
         </div>
 
-        <div className="flex-1 min-h-0 grid grid-cols-6 gap-1.5 [@media(max-height:540px)]:gap-1 overflow-hidden">
+        <div className="flex-1 min-h-[44px] sm:min-h-0 grid grid-cols-3 sm:grid-cols-6 [@media(max-height:540px)]:grid-cols-6 gap-1.5 [@media(max-height:540px)]:gap-1 overflow-hidden">
           {isSampler
             ? CHORD_KEY_SLOTS.map((slot, index) => {
                 const keyLegend = keyboardLayout === 'qwerty' ? slot.qwerty : slot.azerty;
@@ -353,11 +362,30 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
               : scale.chords.map((chord) => {
                   const isPressed = pressedCodes.has(chord.code);
                   const keyLegend = keyboardLayout === 'qwerty' ? chord.qwertyLabel : chord.azertyLabel;
+                  const rawChordNotes =
+                    activeInstrument === 'ukulele' ? chord.ukuleleNotes : chord.notes;
+                  const chordNotes = instInfo.octaveOffset
+                    ? rawChordNotes.map((n) => transposeNote(n, instInfo.octaveOffset!))
+                    : rawChordNotes;
+                  const guideBadge = realInstrumentView
+                    ? getChordKeyGuideBadge(chord.symbol, chordNotes, realInstrumentView)
+                    : null;
 
                   return (
                     <button
                       key={chord.code}
                       type="button"
+                      title={guideBadge ? guideBadge.tooltip : undefined}
+                      onMouseEnter={() => {
+                        if (realInstrumentView && onHoverGuideCue) {
+                          onHoverGuideCue(chordNotes, chord.symbol);
+                        }
+                      }}
+                      onMouseLeave={() => {
+                        if (realInstrumentView && onHoverGuideCue) {
+                          onHoverGuideCue([], null);
+                        }
+                      }}
                       onPointerDown={(e) => {
                         e.preventDefault();
                         e.currentTarget.setPointerCapture(e.pointerId);
@@ -394,13 +422,23 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                         >
                           {keyLegend}
                         </span>
-                        <span
-                          className={`hidden [@media(max-height:540px)]:inline text-[10px] font-medium truncate ${
-                            isPressed ? 'opacity-85' : 'text-[#475569]'
-                          }`}
-                        >
-                          {chord.shortFrench}
-                        </span>
+                        {guideBadge ? (
+                          <span
+                            className={`font-mono-tabular text-[10px] font-bold truncate ${
+                              isPressed ? 'opacity-95' : 'text-[#92400E]'
+                            }`}
+                          >
+                            {guideBadge.compact}
+                          </span>
+                        ) : (
+                          <span
+                            className={`hidden [@media(max-height:540px)]:inline text-[10px] font-medium truncate ${
+                              isPressed ? 'opacity-85' : 'text-[#475569]'
+                            }`}
+                          >
+                            {chord.shortFrench}
+                          </span>
+                        )}
                       </div>
 
                       <div className="mt-auto min-w-0">
@@ -424,7 +462,7 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
       {/* Ligne du bas : 8 Notes de Mélodie (ou 8 Batterie / 8 Bruitages enregistrés) */}
       <div className="flex-[1.1] min-h-0 flex flex-col gap-1 [@media(max-height:540px)]:gap-0.5 overflow-hidden">
         <div className="shrink-0 flex items-center justify-between px-0.5">
-          <span className="text-[11px] [@media(max-height:540px)]:text-[10px] font-bold text-[#334155]">
+          <span className="text-[11px] [@media(max-height:540px)]:text-[9px] font-bold text-[#334155]">
             {isDrums
               ? `4. Batterie (${melodyKeysText})`
               : isTechno
@@ -445,9 +483,9 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
           )}
         </div>
 
-        <div className="flex-1 min-h-0 flex items-stretch gap-1.5 [@media(max-height:540px)]:gap-1 overflow-hidden">
+        <div className="flex-1 min-h-[48px] sm:min-h-0 flex items-stretch gap-1.5 [@media(max-height:540px)]:gap-1 overflow-hidden">
           {!isDrums && !isTechno && !isSampler && (
-            <div className="w-12 [@media(max-height:540px)]:w-10 shrink-0 min-h-0 overflow-hidden bg-[#E6ECF2] border border-[#BDCAD7] rounded-xl [@media(max-height:540px)]:rounded-lg p-1 [@media(max-height:540px)]:p-0.5 flex flex-col items-center justify-between gap-0.5">
+            <div className="w-11 [@media(max-height:540px)]:w-9 shrink-0 min-h-0 overflow-hidden bg-[#E6ECF2] border border-[#BDCAD7] rounded-xl [@media(max-height:540px)]:rounded-lg p-1 [@media(max-height:540px)]:p-0.5 flex flex-col items-center justify-between gap-0.5">
               <button
                 type="button"
                 onClick={() => onChangeOctave(1)}
@@ -457,7 +495,7 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                 className="w-full flex-1 min-h-0 rounded-md bg-[#EFF3F7] hover:bg-[#DFE7EF] border border-[#C2CFD9] disabled:opacity-35 flex items-center justify-center gap-0.5 text-[#17212E] transition-colors cursor-pointer disabled:cursor-default"
               >
                 <ChevronUp className="w-3 h-3 shrink-0" />
-                <span className="font-mono-tabular text-[8px] font-bold text-[#475569] leading-none">
+                <span className="mobile-hide-kbd font-mono-tabular text-[8px] font-bold text-[#475569] leading-none">
                   X
                 </span>
               </button>
@@ -466,7 +504,7 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                   Octave
                 </div>
                 <div
-                  className="font-mono-tabular text-[10px] font-bold px-1.5 rounded leading-tight"
+                  className="font-mono-tabular text-[10px] font-bold px-1 rounded leading-tight"
                   style={{ backgroundColor: color, color: contrastText }}
                 >
                   {octaveShift > 0 ? `+${octaveShift}` : octaveShift}
@@ -481,7 +519,7 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                 className="w-full flex-1 min-h-0 rounded-md bg-[#EFF3F7] hover:bg-[#DFE7EF] border border-[#C2CFD9] disabled:opacity-35 flex items-center justify-center gap-0.5 text-[#17212E] transition-colors cursor-pointer disabled:cursor-default"
               >
                 <ChevronDown className="w-3 h-3 shrink-0" />
-                <span className="font-mono-tabular text-[8px] font-bold text-[#475569] leading-none">
+                <span className="mobile-hide-kbd font-mono-tabular text-[8px] font-bold text-[#475569] leading-none">
                   {keyboardLayout === 'qwerty' ? 'Z' : 'W'}
                 </span>
               </button>
@@ -489,7 +527,7 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
           )}
 
           <div
-            className="flex-1 min-h-0 grid grid-cols-8 gap-1.5 [@media(max-height:540px)]:gap-1 touch-none overflow-hidden"
+            className="flex-1 min-h-0 grid grid-cols-4 sm:grid-cols-8 [@media(max-height:540px)]:grid-cols-8 gap-1.5 [@media(max-height:540px)]:gap-1 touch-none overflow-hidden"
             onPointerMove={handleMelodyPointerMove}
             onPointerUp={() => {
               if (lastGlissandoIdx.current !== null) {
@@ -646,12 +684,26 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                       octaveShift + (instInfo.octaveOffset ?? 0)
                     );
                     const isRoot = slot.degree === 1 || slot.degree === 8;
+                    const guideBadge = realInstrumentView
+                      ? getMelodyKeyGuideBadge(transposed, realInstrumentView)
+                      : null;
 
                     return (
                       <button
                         key={slot.code}
                         type="button"
                         data-melody-index={index}
+                        title={guideBadge ? guideBadge.tooltip : undefined}
+                        onMouseEnter={() => {
+                          if (realInstrumentView && onHoverGuideCue) {
+                            onHoverGuideCue([transposed], null);
+                          }
+                        }}
+                        onMouseLeave={() => {
+                          if (realInstrumentView && onHoverGuideCue) {
+                            onHoverGuideCue([], null);
+                          }
+                        }}
                         onPointerDown={(e) => {
                           e.preventDefault();
                           pointerDownOnMelody.current = true;
@@ -700,11 +752,17 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                             {keyLegend}
                           </span>
                           <span
-                            className={`hidden [@media(max-height:540px)]:inline font-mono-tabular text-[9px] truncate ${
-                              isPressed ? 'opacity-85' : 'text-[#475569]'
+                            className={`${
+                              guideBadge ? 'inline' : 'hidden [@media(max-height:540px)]:inline'
+                            } font-mono-tabular text-[9px] font-bold truncate ${
+                              isPressed
+                                ? 'opacity-95'
+                                : guideBadge
+                                  ? 'text-[#92400E]'
+                                  : 'text-[#475569]'
                             }`}
                           >
-                            {transposed}
+                            {guideBadge ? guideBadge.compact : transposed}
                           </span>
                         </div>
 
@@ -713,11 +771,11 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                             {slot.frenchLabel}
                           </div>
                           <div
-                            className={`font-mono-tabular text-[10px] mt-0.5 landscape-hide ${
+                            className={`font-mono-tabular text-[10px] mt-0.5 truncate landscape-hide ${
                               isPressed ? 'opacity-85' : 'text-[#475569]'
                             }`}
                           >
-                            {transposed}
+                            {guideBadge ? `${transposed} · ${guideBadge.compact}` : transposed}
                           </div>
                         </div>
                       </button>

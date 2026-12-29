@@ -70,3 +70,9 @@ export function getKeyLabel(code: string, layout: KeyboardLayout): string {
   if (!entry) return code;
   return layout === 'azerty' ? entry.azerty : entry.qwerty;
 }
+
+export function isMuteKeyEvent(e: KeyboardEvent, layout: KeyboardLayout): boolean {
+  if (e.key && e.key.toLowerCase() === 'm') return true;
+  return layout === 'azerty' ? e.code === 'Semicolon' : e.code === 'KeyM';
+}
+

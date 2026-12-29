@@ -1,6 +1,26 @@
+import { GAME_CHAPTERS, GUIDED_GAME_LESSONS } from '../data/guidedGameLessons';
 import { triggerBlobDownload } from './wavExport';
 
 export function buildKlaSynthGuideHtml(): string {
+  const gameLessonsHtml = GAME_CHAPTERS.map((chap) => {
+    const items = GUIDED_GAME_LESSONS.filter((l) => l.chapter === chap.number)
+      .map(
+        (lesson) => `
+      <div class="example-card">
+        <div class="example-header">
+          <span class="example-title">Niveau ${lesson.number} — ${lesson.title}</span>
+          <span class="example-meta">${lesson.difficulty} · ${lesson.featureDiscovered}</span>
+        </div>
+        <p>${lesson.manualSummary}</p>
+        <p style="color:#475569;font-size:12.5px;margin-bottom:0;"><strong>Astuce :</strong> ${lesson.proTip('azerty')}</p>
+      </div>`
+      )
+      .join('\n');
+    return `<h3 style="margin:14px 0 6px;color:#0369a1;">${chap.title}</h3>
+      <p style="margin:0 0 8px;font-size:13px;color:#475569;">${chap.subtitle}</p>
+      ${items}`;
+  }).join('\n');
+
   return `<!doctype html>
 <html lang="fr">
 <head>
@@ -492,6 +512,21 @@ export function buildKlaSynthGuideHtml(): string {
         </li>
         <li><strong>Transfert express hors ligne (sans compte) :</strong> dans la fenêtre <strong>Sync</strong>, vous pouvez aussi cliquer sur <strong>Exporter fichier</strong> pour sauvegarder un fichier léger <code>.klasynth.json</code> et l'ouvrir sur l'autre appareil via <strong>Importer fichier</strong>.</li>
       </ol>
+    </section>
+
+    <!-- 7. MODE JEU PROGRESSIF EN 15 NIVEAUX (5 MELODIES) + TABLATURES PDF / GP5 -->
+    <section class="card">
+      <h2>7. Mode Jeu progressif (touche Shift + J) — 5 mélodies · 15 niveaux</h2>
+      <p>
+        Si KlaSynth vous paraît riche au premier abord, activez le <strong>Mode Jeu</strong> en appuyant sur <kbd>Shift</kbd> + <kbd>J</kbd> (ou en cliquant sur <strong>Jeu</strong> en haut à droite). Un écran simplifié dédié n'affiche au début que 4 grandes touches, puis débloque progressivement tous les boutons de KlaSynth au fil de <strong>15 niveaux</strong> répartis en <strong>5 vraies mélodies</strong> (une nouvelle mélodie tous les 3 niveaux pour reprendre aussi les bases).
+      </p>
+      ${gameLessonsHtml}
+      <div class="box" style="margin-top:12px;">
+        <div class="box-title">Sortir vos tablatures en PDF ou Guitar Pro 5 (.gp5)</div>
+        <p style="margin:4px 0 0;">
+          Depuis le bouton <strong>Tablature</strong> (dans le Studio MIDI ou la fenêtre <strong>Morceaux</strong>), choisissez n'importe quel instrument du morceau pour afficher sa tablature et la télécharger en <strong>PDF prêt à imprimer</strong> ou en <strong>.gp5</strong> (compatible Guitar Pro, TuxGuitar et MuseScore).
+        </p>
+      </div>
     </section>
   </main>
 </body>

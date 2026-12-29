@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Copy,
   Link2,
+  ListMusic,
   Minus,
   PenLine,
   Plus,
@@ -17,7 +18,7 @@ import {
   DRUM_SEQUENCER_LANES,
   getContrastText,
   getInstrumentById,
-  SECTIONS,
+  getNextSectionId,
   STEP_REC_OPTIONS,
   TECHNO_PADS,
   TECHNO_SEQUENCER_LANES,
@@ -39,13 +40,18 @@ import { getKeyLabel } from '../utils/keyboardMap';
 interface SequencerFxDeckProps {
   activeInstrument: InstrumentId;
   keyboardLayout: KeyboardLayout;
+  sections: SectionId[];
+  sectionLabels: Partial<Record<SectionId, string>>;
+  arrangement: SectionId[];
   activeSection: SectionId;
   playingSection: SectionId;
   chainSections: boolean;
   sectionCounts: Record<SectionId, number>;
   onSelectSection: (section: SectionId) => void;
+  onAddSection: () => void;
   onToggleChainSections: () => void;
   onCopySectionToNext: () => void;
+  onOpenArranger: () => void;
   activeDrumLane: DrumPadId;
   onSelectDrumLane: (lane: DrumPadId) => void;
   activeTechnoLane: TechnoPadId;
@@ -88,13 +94,18 @@ const BEAT_GROUPS = [
 export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
   activeInstrument,
   keyboardLayout,
+  sections,
+  sectionLabels,
+  arrangement,
   activeSection,
   playingSection,
   chainSections,
   sectionCounts,
   onSelectSection,
+  onAddSection,
   onToggleChainSections,
   onCopySectionToNext,
+  onOpenArranger,
   activeDrumLane,
   onSelectDrumLane,
   activeTechnoLane,
@@ -130,16 +141,22 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
   const color = instInfo.accentColor;
   const contrastText = getContrastText(color);
 
-  const kLane = getKeyLabel('KeyM', keyboardLayout);
-  const kChain = getKeyLabel('Backslash', keyboardLayout);
-  const kRevDown = getKeyLabel('Comma', keyboardLayout);
-  const kRevUp = getKeyLabel('Period', keyboardLayout);
-  const kFilDown = getKeyLabel('Semicolon', keyboardLayout);
-  const kFilUp = getKeyLabel('Quote', keyboardLayout);
+  const kLane = 'Shift+P';
+  const kChain = 'B';
+  const kRevDown = getKeyLabel('BracketLeft', keyboardLayout);
+  const kRevUp = getKeyLabel('BracketRight', keyboardLayout);
+  const kFilDown = getKeyLabel('Comma', keyboardLayout);
+  const kFilUp = getKeyLabel('Period', keyboardLayout);
 
   const displayedSection: SectionId = isPlaying && chainSections ? playingSection : activeSection;
+  const displayedIdx = sections.indexOf(displayedSection);
   const nextSection: SectionId =
-    SECTIONS[(SECTIONS.indexOf(displayedSection) + 1) % SECTIONS.length];
+    displayedIdx >= 0 && displayedIdx < sections.length - 1
+      ? sections[displayedIdx + 1]
+      : getNextSectionId(sections);
+  const lastSection = sections[sections.length - 1] ?? 'D';
+  const hasArrangement = arrangement.length > 0;
+  const nextNewLetter = getNextSectionId(sections);
 
   return (
     <section
@@ -149,28 +166,29 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
     >
       {/* Gauche : Boucle 16 temps en 4 groupes de 4 temps */}
       <div
-        className="col-span-12 sm:col-span-7 lg:col-span-8 bg-[#E6ECF2] border rounded-xl p-2 [@media(max-height:540px)]:p-1.5 flex flex-col justify-between gap-1.5 [@media(max-height:540px)]:gap-1 transition-colors duration-200 shadow-xs"
+        className="col-span-12 sm:col-span-7 [@media(max-height:540px)]:col-span-7 lg:col-span-8 bg-[#E6ECF2] border rounded-xl [@media(max-height:540px)]:rounded-lg p-2 [@media(max-height:540px)]:p-1 flex flex-col justify-between gap-1.5 [@media(max-height:540px)]:gap-0.5 transition-colors duration-200 shadow-xs"
         style={{ borderColor: `${color}80` }}
       >
-        <div className="flex items-center justify-between gap-1.5 flex-nowrap min-w-0">
-          <div className="flex items-center gap-1 min-w-0 overflow-x-auto">
-            {/* Sélecteur de Sections A / B / C / D pour créer des morceaux longs */}
+        <div className="flex items-center justify-between gap-1 flex-nowrap min-w-0">
+          <div className="flex items-center gap-1 min-w-0 overflow-x-auto no-scrollbar">
+            {/* Sélecteur de Sections A, B, C, D... + bouton + à l'infini */}
             <div
               className="flex items-center gap-0.5 bg-[#D8E0E8] p-0.5 rounded-md border border-[#BDCAD7] shrink-0"
-              title="Sections du morceau A, B, C, D (clavier : Shift + ← / →)"
+              title="Sections du morceau (clavier : Shift + ← / →) · Appuyez sur + pour ajouter une nouvelle lettre"
             >
-              {SECTIONS.map((sec) => {
+              {sections.map((sec) => {
                 const isSelected = displayedSection === sec;
                 const isNowPlaying = isPlaying && playingSection === sec;
                 const hasNotes = (sectionCounts[sec] || 0) > 0;
+                const roleLabel = sectionLabels[sec];
                 return (
                   <button
                     key={sec}
                     type="button"
                     onClick={() => onSelectSection(sec)}
-                    title={`Section ${sec} (${sectionCounts[sec] || 0} sons) · Clavier : Shift + ←/→`}
+                    title={`Section ${sec}${roleLabel ? ` (${roleLabel})` : ''} · ${sectionCounts[sec] || 0} sons · Shift + ←/→`}
                     style={isSelected ? { backgroundColor: color, color: contrastText } : undefined}
-                    className={`relative w-5 h-5 [@media(max-height:540px)]:w-4 [@media(max-height:540px)]:h-4 rounded text-[10px] font-bold flex items-center justify-center transition-colors cursor-pointer ${
+                    className={`relative min-w-[20px] px-1 h-5 [@media(max-height:540px)]:min-w-[16px] [@media(max-height:540px)]:h-4 rounded text-[10px] font-bold flex items-center justify-center transition-colors whitespace-nowrap cursor-pointer ${
                       isSelected
                         ? ''
                         : hasNotes
@@ -189,6 +207,15 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
                   </button>
                 );
               })}
+              <button
+                type="button"
+                onClick={onAddSection}
+                title={`Ajouter une nouvelle section (${nextNewLetter}) à la demande`}
+                aria-label={`Ajouter la section ${nextNewLetter}`}
+                className="w-5 h-5 [@media(max-height:540px)]:w-4 [@media(max-height:540px)]:h-4 rounded bg-[#EFF3F7] hover:bg-[#17212E] text-[#17212E] hover:text-white border border-[#BDCAD7] hover:border-[#17212E] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+              >
+                <Plus className="w-3 h-3" />
+              </button>
             </div>
 
             <button
@@ -196,8 +223,10 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
               onClick={onToggleChainSections}
               title={
                 chainSections
-                  ? `Enchaînement actif : joue toutes les sections remplies à la suite (touche ${kChain})`
-                  : `Activer l'enchaînement A→D pour jouer un morceau plus long (touche ${kChain})`
+                  ? hasArrangement
+                    ? `Lecture dans l'ordre de l'arrangeur (${arrangement.length} mesures) · touche ${kChain}`
+                    : `Enchaînement actif : joue toutes les sections remplies de A à ${lastSection} (touche ${kChain})`
+                  : `Activer l'enchaînement des sections pour jouer un morceau complet (touche ${kChain})`
               }
               className={`flex items-center gap-0.5 h-6 [@media(max-height:540px)]:h-5 px-1.5 rounded-md border text-[10px] font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 chainSections
@@ -206,7 +235,13 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
               }`}
             >
               <Link2 className="w-2.5 h-2.5 shrink-0" />
-              <span>{chainSections ? 'A→D' : 'Seule'}</span>
+              <span>
+                {chainSections
+                  ? hasArrangement
+                    ? `Arr. (${arrangement.length})`
+                    : `A→${lastSection}`
+                  : 'Seule'}
+              </span>
               <kbd
                 className={`font-mono-tabular text-[8px] font-bold px-0.5 rounded hidden sm:inline landscape-hide ${
                   chainSections ? 'bg-white/20 text-white' : 'bg-[#D8E0E8] text-[#334155]'
@@ -214,6 +249,25 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
               >
                 {kChain}
               </kbd>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenArranger}
+              title="Ouvrir l'Arrangeur de morceau : ordonner vos couplets, refrains et sections librement"
+              className={`flex items-center gap-1 h-6 [@media(max-height:540px)]:h-5 px-1.5 rounded-md border text-[10px] font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                hasArrangement
+                  ? 'bg-[#E0F2FE] hover:bg-[#BAE6FD] text-[#0369A1] border-[#0284C7]/60'
+                  : 'bg-[#EFF3F7] hover:bg-[#DFE7EF] text-[#17212E] border-[#BDCAD7]'
+              }`}
+            >
+              <ListMusic className="w-2.5 h-2.5 shrink-0" />
+              <span>Arrangeur</span>
+              {hasArrangement && (
+                <span className="font-mono-tabular text-[9px] font-bold">
+                  {arrangement.length}
+                </span>
+              )}
             </button>
 
             <button
@@ -249,7 +303,7 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
               <div className="flex items-center gap-1 shrink-0">
                 <div
                   className="flex items-center gap-0.5 bg-[#FEF3C7] p-0.5 rounded-md border border-[#F59E0B]/70"
-                  title="Durée de chaque note en mode Pas à pas (Shift + M pour changer)"
+                  title="Durée de chaque note en mode Pas à pas (Shift + D pour changer)"
                 >
                   {STEP_REC_OPTIONS.map((opt) => {
                     const active = stepRecSpan === opt.span;
@@ -370,14 +424,14 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
               disabled={!canUndo}
               title={
                 stepRecActive
-                  ? 'Annuler la dernière note et reculer le curseur : appui rapide sur Shift (ou B / Ctrl+Z)'
-                  : 'Annuler la dernière action : appui rapide sur Shift (ou B / Ctrl+Z)'
+                  ? 'Annuler la dernière note et reculer le curseur : appui rapide sur Shift (ou Ctrl+Z)'
+                  : 'Annuler la dernière action : appui rapide sur Shift (ou Ctrl+Z)'
               }
               className="flex items-center gap-0.5 h-6 [@media(max-height:540px)]:h-5 px-1.5 rounded bg-[#EFF3F7] hover:bg-[#DFE7EF] disabled:opacity-40 border border-[#BDCAD7] text-[10px] font-medium text-[#17212E] transition-colors cursor-pointer disabled:cursor-default"
             >
               <RotateCcw className="w-3 h-3 [@media(max-height:540px)]:w-2.5 [@media(max-height:540px)]:h-2.5" />
               <span className="hidden lg:inline landscape-hide">Annuler</span>
-              <kbd className="font-mono-tabular text-[8px] font-bold px-0.5 rounded bg-[#D8E0E8] text-[#334155]">
+              <kbd className="mobile-hide-kbd font-mono-tabular text-[8px] font-bold px-0.5 rounded bg-[#D8E0E8] text-[#334155]">
                 Shift
               </kbd>
             </button>
@@ -390,7 +444,7 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
             >
               <Trash2 className="w-3 h-3 [@media(max-height:540px)]:w-2.5 [@media(max-height:540px)]:h-2.5" />
               <span className="hidden lg:inline landscape-hide">Piste</span>
-              <kbd className="font-mono-tabular text-[8px] font-bold px-0.5 rounded bg-[#D8E0E8] text-[#334155]">
+              <kbd className="mobile-hide-kbd font-mono-tabular text-[8px] font-bold px-0.5 rounded bg-[#D8E0E8] text-[#334155]">
                 ⌫
               </kbd>
             </button>
@@ -402,7 +456,7 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
               className="flex items-center gap-0.5 h-6 [@media(max-height:540px)]:h-5 px-1.5 rounded bg-[#DFE7EF] hover:bg-[#FEE2E2] border border-[#BDCAD7] hover:border-[#EF4444]/60 text-[10px] font-medium text-[#475569] hover:text-[#B91C1C] transition-colors cursor-pointer"
             >
               <span>Vider</span>
-              <kbd className="font-mono-tabular text-[8px] font-bold px-0.5 rounded bg-[#EFF3F7] text-[#334155] hidden xl:inline landscape-hide">
+              <kbd className="mobile-hide-kbd font-mono-tabular text-[8px] font-bold px-0.5 rounded bg-[#EFF3F7] text-[#334155] hidden xl:inline landscape-hide">
                 Suppr
               </kbd>
             </button>
@@ -473,7 +527,7 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
                         ? `Placer le curseur Pas à pas sur la case ${step + 1}`
                         : `Temps ${step + 1}`
                     }
-                    className={`relative h-10 sm:h-11 [@media(max-height:540px)]:h-6 rounded-md border flex flex-col items-center justify-center px-0.5 transition-all duration-75 cursor-pointer select-none ${
+                    className={`relative h-9 sm:h-11 [@media(max-height:540px)]:h-5 rounded-md border flex flex-col items-center justify-center px-0.5 transition-all duration-75 cursor-pointer select-none ${
                       isStepRecTarget
                         ? 'ring-2 ring-[#D97706] bg-[#FEF3C7]/80 border-[#D97706]'
                         : isCursor
@@ -519,8 +573,8 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
       </div>
 
       {/* Droite : Effets sonores simples (100% réglables au clavier) */}
-      <div className="col-span-12 sm:col-span-5 lg:col-span-4 bg-[#E6ECF2] border border-[#BDCAD7] rounded-xl p-2 [@media(max-height:540px)]:p-1.5 flex flex-col justify-between gap-2 [@media(max-height:540px)]:gap-1 shadow-xs">
-        <div className="grid grid-cols-3 gap-1.5">
+      <div className="col-span-12 sm:col-span-5 [@media(max-height:540px)]:col-span-5 lg:col-span-4 bg-[#E6ECF2] border border-[#BDCAD7] rounded-xl [@media(max-height:540px)]:rounded-lg p-2 [@media(max-height:540px)]:p-1 flex flex-col justify-between gap-1.5 [@media(max-height:540px)]:gap-0.5 shadow-xs">
+        <div className="grid grid-cols-3 gap-1.5 [@media(max-height:540px)]:gap-1">
           {/* Vitesse / Tempo (↑ ↓) */}
           <div className="flex flex-col gap-0.5" title="Régler la vitesse au clavier : flèches ↓ et ↑">
             <div className="flex items-center justify-between gap-0.5">
@@ -621,15 +675,15 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
                 : undefined
             }
             title="Maintenez appuyé (ou touche U) pour hacher le son en rythme"
-            className={`h-9 [@media(max-height:540px)]:h-6 rounded-lg border px-1.5 flex items-center justify-center gap-1 text-xs [@media(max-height:540px)]:text-[10px] font-semibold transition-all duration-100 select-none touch-none cursor-pointer ${
+            className={`h-8 sm:h-9 [@media(max-height:540px)]:h-5 rounded-lg [@media(max-height:540px)]:rounded-md border px-1.5 flex items-center justify-center gap-1 text-xs [@media(max-height:540px)]:text-[10px] font-semibold transition-all duration-100 select-none touch-none cursor-pointer ${
               fx.stutterActive
                 ? 'scale-[0.98]'
                 : 'bg-[#EFF3F7] border-[#BDCAD7] text-[#17212E] hover:bg-[#DFE7EF]'
             }`}
           >
-            <Sparkles className="w-3.5 h-3.5 [@media(max-height:540px)]:w-3 [@media(max-height:540px)]:h-3 shrink-0" />
+            <Sparkles className="w-3.5 h-3.5 [@media(max-height:540px)]:w-2.5 [@media(max-height:540px)]:h-2.5 shrink-0" />
             <span className="whitespace-nowrap">Haché</span>
-            <kbd className="font-mono-tabular text-[8px] font-bold px-1 rounded bg-black/10">
+            <kbd className="mobile-hide-kbd font-mono-tabular text-[8px] font-bold px-1 rounded bg-black/10">
               U
             </kbd>
           </button>
@@ -643,16 +697,16 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
             onPointerUp={() => onFilterRiseChange(false)}
             onPointerCancel={() => onFilterRiseChange(false)}
             title="Maintenez appuyé (ou touche I) pour créer une montée sonore"
-            className={`h-9 [@media(max-height:540px)]:h-6 rounded-lg border px-1.5 flex items-center justify-center gap-1 text-xs [@media(max-height:540px)]:text-[10px] font-semibold transition-all duration-100 select-none touch-none cursor-pointer ${
+            className={`h-8 sm:h-9 [@media(max-height:540px)]:h-5 rounded-lg [@media(max-height:540px)]:rounded-md border px-1.5 flex items-center justify-center gap-1 text-xs [@media(max-height:540px)]:text-[10px] font-semibold transition-all duration-100 select-none touch-none cursor-pointer ${
               fx.filterRiseActive
                 ? 'bg-[#17212E] border-[#17212E] text-white scale-[0.98]'
                 : 'bg-[#EFF3F7] border-[#BDCAD7] text-[#17212E] hover:bg-[#DFE7EF]'
             }`}
           >
-            <Waves className="w-3.5 h-3.5 [@media(max-height:540px)]:w-3 [@media(max-height:540px)]:h-3 shrink-0" />
+            <Waves className="w-3.5 h-3.5 [@media(max-height:540px)]:w-2.5 [@media(max-height:540px)]:h-2.5 shrink-0" />
             <span className="whitespace-nowrap">Montée</span>
             <kbd
-              className={`font-mono-tabular text-[8px] font-bold px-1 rounded ${
+              className={`mobile-hide-kbd font-mono-tabular text-[8px] font-bold px-1 rounded ${
                 fx.filterRiseActive ? 'bg-white/20 text-white' : 'bg-black/10'
               }`}
             >

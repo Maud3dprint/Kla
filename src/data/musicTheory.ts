@@ -14,7 +14,83 @@ import {
   TechnoPadId,
 } from '../types/music';
 
-export const SECTIONS: SectionId[] = ['A', 'B', 'C', 'D'];
+export const DEFAULT_SECTIONS: SectionId[] = ['A', 'B', 'C', 'D'];
+export const SECTIONS: SectionId[] = DEFAULT_SECTIONS;
+
+export const SECTION_ROLE_PRESETS: string[] = [
+  'Intro',
+  'Couplet',
+  'Pré-refrain',
+  'Refrain',
+  'Pont',
+  'Solo',
+  'Final',
+];
+
+const SECTION_ID_RE = /^[A-Z]{1,4}$/;
+
+export function isValidSectionId(value: unknown): value is SectionId {
+  return typeof value === 'string' && SECTION_ID_RE.test(value);
+}
+
+/** 0 -> 'A', 1 -> 'B', ..., 25 -> 'Z', 26 -> 'AA', 27 -> 'AB', ... (infini) */
+export function indexToSectionId(index: number): SectionId {
+  let n = Math.max(0, Math.floor(index));
+  let out = '';
+  while (true) {
+    out = String.fromCharCode(65 + (n % 26)) + out;
+    n = Math.floor(n / 26) - 1;
+    if (n < 0) break;
+  }
+  return out;
+}
+
+/** 'A' -> 0, 'Z' -> 25, 'AA' -> 26, ... */
+export function sectionIdToIndex(id: SectionId): number {
+  if (!isValidSectionId(id)) return 0;
+  let result = 0;
+  for (let i = 0; i < id.length; i++) {
+    result = result * 26 + (id.charCodeAt(i) - 64);
+  }
+  return Math.max(0, result - 1);
+}
+
+/** Retourne la prochaine lettre disponible après la dernière section existante */
+export function getNextSectionId(sections: SectionId[]): SectionId {
+  let maxIdx = -1;
+  for (const s of sections) {
+    if (isValidSectionId(s)) {
+      maxIdx = Math.max(maxIdx, sectionIdToIndex(s));
+    }
+  }
+  return indexToSectionId(maxIdx + 1);
+}
+
+/** Assure au minimum A..D + toutes les sections déjà présentes dans la liste, les notes ou l'arrangeur */
+export function normalizeSectionsList(
+  sections?: SectionId[],
+  events?: Array<{ section?: SectionId }>,
+  arrangement?: SectionId[]
+): SectionId[] {
+  let maxIdx = DEFAULT_SECTIONS.length - 1;
+  const set = new Set<SectionId>(DEFAULT_SECTIONS);
+  const scan = (id: unknown) => {
+    if (isValidSectionId(id)) {
+      set.add(id);
+      maxIdx = Math.max(maxIdx, sectionIdToIndex(id));
+    }
+  };
+  if (Array.isArray(sections)) sections.forEach(scan);
+  if (Array.isArray(events)) events.forEach((ev) => scan(ev.section));
+  if (Array.isArray(arrangement)) arrangement.forEach(scan);
+
+  // Fill any gaps only up to 64 sections max so A..E etc stay continuous
+  const fillLimit = Math.min(maxIdx, 63);
+  for (let i = 0; i <= fillLimit; i++) {
+    set.add(indexToSectionId(i));
+  }
+  return Array.from(set).sort((a, b) => sectionIdToIndex(a) - sectionIdToIndex(b));
+}
 
 export const STEP_REC_OPTIONS: Array<{
   span: StepRecSpan;

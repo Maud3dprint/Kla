@@ -48,10 +48,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
   const isQwerty = layout === 'qwerty';
   const chordKeys = isQwerty ? 'Q W E R T Y' : 'A Z E R T Y';
   const melodyKeys = isQwerty ? 'A S D F G H J K' : 'Q S D F G H J K';
-  const kSlash = getKeyLabel('Slash', layout);
   const kMinus = getKeyLabel('Minus', layout);
-  const kBracketL = getKeyLabel('BracketLeft', layout);
-  const kBracketR = getKeyLabel('BracketRight', layout);
 
   const steps = useMemo<TourStep[]>(
     () => [
@@ -76,7 +73,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
         keys: [
           { keycap: '1 à 6', label: 'Choisir un instrument' },
           { keycap: '7', label: 'Bibliothèque 30 sons' },
-          { keycap: 'N', label: 'Couper / remettre le son' },
+          { keycap: 'M', label: 'Muet (couper le son)' },
         ],
       },
       {
@@ -86,7 +83,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
         body: 'Dès que vous cliquez sur un instrument, ajustez facilement son volume ici et ajoutez Écho, Chœur, Rock ou Doux en 1 clic — indépendamment des autres pistes.',
         keys: [
           { keycap: 'Shift + ↑ / ↓', label: 'Monter / baisser le volume' },
-          { keycap: kSlash, label: 'Réglages fins FX' },
+          { keycap: 'N', label: 'Réglages fins FX' },
         ],
       },
       {
@@ -141,7 +138,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
         body: 'Basculez en vue MIDI pour déplacer ou corriger chaque note visuellement, changez l’ambiance avec les Gammes, ou chargez un rythme tout prêt pour jouer tout de suite.',
         keys: [
           { keycap: 'Tab', label: 'Jouer ↔ Vue MIDI' },
-          { keycap: `${kBracketL} / ${kBracketR}`, label: 'Changer de gamme' },
+          { keycap: 'O / P', label: 'Changer de gamme' },
           { keycap: '8', label: 'Rythmes tout prêts' },
         ],
       },
@@ -167,7 +164,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
         ],
       },
     ],
-    [chordKeys, kBracketL, kBracketR, kMinus, kSlash, melodyKeys]
+    [chordKeys, kMinus, melodyKeys]
   );
 
   useEffect(() => {

@@ -103,6 +103,8 @@ class KlaSynthAudioEngine {
   private masterSoftClip: WaveShaperNode | null = null;
   private masterOut: Tone.Gain | null = null;
   private waveform: Tone.Waveform | null = null;
+  private freqAnalyser: AnalyserNode | null = null;
+  private freqBuffer: Uint8Array<ArrayBuffer> | null = null;
   private metroBus: Tone.Gain | null = null;
 
   // Master loudness boost (50% - 200%, default 140% so acoustic samples match YouTube loudness cleanly)
@@ -126,6 +128,7 @@ class KlaSynthAudioEngine {
     }
   })();
   private mediaStreamDest: MediaStreamAudioDestinationNode | null = null;
+  private videoAudioDest: MediaStreamAudioDestinationNode | null = null;
   private mediaAudioEl: HTMLAudioElement | null = null;
   private audioSinkId = '';
 
@@ -192,6 +195,8 @@ class KlaSynthAudioEngine {
   private sampleStatus: SampleStatusMap = createInitialStatus();
   private statusListeners = new Set<StatusListener>();
 
+  private stutterActive = false;
+
   // Configure desktop AudioContext BEFORE any Tone.start() or Tone.getTransport() call ever happens
   private configureContextOnce(): void {
     if (this.contextConfigured) return;
@@ -222,7 +227,8 @@ class KlaSynthAudioEngine {
   }
 
   public isReady(): boolean {
-    return Tone.getContext().state === 'running' && this.graphReady;
+    const rawState = (Tone.getContext().rawContext as AudioContext | undefined)?.state;
+    return Tone.getContext().state === 'running' && rawState === 'running' && this.graphReady;
   }
 
   public async ensureStarted(): Promise<void> {
@@ -233,7 +239,7 @@ class KlaSynthAudioEngine {
         await Tone.start();
       }
       const rawCtx = Tone.getContext().rawContext as AudioContext | undefined;
-      if (rawCtx && rawCtx.state === 'suspended') {
+      if (rawCtx && rawCtx.state !== 'running') {
         await rawCtx.resume();
       }
     } catch {
@@ -242,11 +248,49 @@ class KlaSynthAudioEngine {
     if (!this.graphReady) {
       this.initMasterGraph();
     }
+    if (!this.stutterActive && this.stutterGate) {
+      try {
+        this.stutterGate.gain.value = 1;
+      } catch {
+        // Ignore
+      }
+    }
     if (this.outputMode === 'media' && this.mediaAudioEl && this.mediaAudioEl.paused) {
       try {
         await this.mediaAudioEl.play();
       } catch {
         // Ignore until next user gesture
+      }
+    }
+  }
+
+  /** Force-recovers audio if browser suspended AudioContext, stutter gate got stuck, or routing dropped */
+  public async recoverAudio(): Promise<void> {
+    await this.ensureStarted();
+    this.releaseAllLive();
+    this.setStutter(false);
+    this.setFilterRise(false);
+    if (this.stutterGate) {
+      try {
+        this.stutterGate.gain.cancelScheduledValues(Tone.immediate());
+        this.stutterGate.gain.value = 1;
+      } catch {
+        // Ignore
+      }
+    }
+    if (this.masterOut) {
+      try {
+        this.masterOut.gain.value = 1;
+      } catch {
+        // Ignore
+      }
+    }
+    this.applyOutputRouting();
+    if (this.outputMode === 'media' && this.mediaAudioEl) {
+      try {
+        await this.mediaAudioEl.play();
+      } catch {
+        // Ignore
       }
     }
   }
@@ -349,6 +393,22 @@ class KlaSynthAudioEngine {
     this.metroBus.connect(Tone.getDestination());
     if (this.audioSinkId && typeof rawCtx.setSinkId === 'function') {
       void rawCtx.setSinkId(this.audioSinkId).catch(() => {});
+    }
+  }
+
+  /** Clean parallel stereo MediaStream of masterOut (music only, no metronome) for video recording */
+  public getVideoAudioStream(): MediaStream | null {
+    if (!this.graphReady) this.initMasterGraph();
+    if (!this.masterOut) return null;
+    try {
+      const rawCtx = Tone.getContext().rawContext as AudioContext;
+      if (!this.videoAudioDest && typeof rawCtx.createMediaStreamDestination === 'function') {
+        this.videoAudioDest = rawCtx.createMediaStreamDestination();
+        Tone.connect(this.masterOut, this.videoAudioDest);
+      }
+      return this.videoAudioDest?.stream ?? null;
+    } catch {
+      return null;
     }
   }
 
@@ -698,6 +758,11 @@ class KlaSynthAudioEngine {
 
     this.masterOut = new Tone.Gain(1.0);
     this.waveform = new Tone.Waveform(64);
+    const analyser = rawCtx.createAnalyser();
+    analyser.fftSize = 256;
+    analyser.smoothingTimeConstant = 0.88;
+    this.freqAnalyser = analyser;
+    this.freqBuffer = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
 
     // Wire dry path: masterBus -> subCut -> masterFilter -> riseFilter -> stutterGate -> masterComp
     this.masterBus.chain(
@@ -715,8 +780,9 @@ class KlaSynthAudioEngine {
     Tone.connect(this.masterMakeUp, softClip);
     Tone.connect(softClip, this.masterOut);
 
-    // Tap waveform in parallel so analysis can never interfere with main speaker output
+    // Tap waveform & FFT analyser in parallel so analysis can never interfere with main speaker output
     this.masterOut.connect(this.waveform);
+    Tone.connect(this.masterOut, analyser);
 
     // Crisp metronome click (bypasses masterOut so WAV export stays clean)
     this.metroBus = new Tone.Gain(1);
@@ -1438,29 +1504,40 @@ class KlaSynthAudioEngine {
     applyOffset = false
   ): void {
     if (!this.graphReady) this.initMasterGraph();
+    if (Tone.getContext().state !== 'running') {
+      void this.ensureStarted();
+    }
     this.loadInstrument(instrument);
     const t = time ?? Tone.now();
     const targetNote = applyOffset ? this.applyInstrumentOctave(instrument, note) : note;
 
-    if (instrument === 'stylophone') {
-      if (this.styloVibrato && this.styloVibratoWanted) {
-        this.styloVibrato.wet.value = 1;
+    try {
+      if (instrument === 'stylophone') {
+        if (this.styloVibrato && this.styloVibratoWanted) {
+          this.styloVibrato.wet.value = 1;
+        }
+        this.styloPoly?.triggerAttackRelease(targetNote, duration, t, velocity * 0.9);
+        return;
       }
-      this.styloPoly?.triggerAttackRelease(targetNote, duration, t, velocity * 0.9);
-      return;
-    }
 
-    const sampler = this.samplers.get(instrument);
-    if (sampler && sampler.loaded) {
-      sampler.triggerAttackRelease(targetNote, duration, t, velocity);
-      return;
-    }
+      const sampler = this.samplers.get(instrument);
+      if (sampler && sampler.loaded) {
+        sampler.triggerAttackRelease(targetNote, duration, t, velocity);
+        return;
+      }
 
-    const cfg = getInstrumentById(instrument);
-    if (cfg.sustained) {
-      this.fallbackSustain?.triggerAttackRelease(targetNote, duration, t, velocity * 0.7);
-    } else {
-      this.fallbackPluck?.triggerAttackRelease(targetNote, duration, t, velocity * 0.75);
+      const cfg = getInstrumentById(instrument);
+      if (cfg.sustained) {
+        this.fallbackSustain?.triggerAttackRelease(targetNote, duration, t, velocity * 0.7);
+      } else {
+        this.fallbackPluck?.triggerAttackRelease(targetNote, duration, t, velocity * 0.75);
+      }
+    } catch {
+      try {
+        this.fallbackPluck?.triggerAttackRelease(targetNote, duration, Tone.now() + 0.02, velocity * 0.72);
+      } catch {
+        // Ignore transient WebAudio scheduling conflict
+      }
     }
   }
 
@@ -1471,6 +1548,9 @@ class KlaSynthAudioEngine {
     velocity = 0.88
   ): string {
     if (!this.graphReady) this.initMasterGraph();
+    if (Tone.getContext().state !== 'running') {
+      void this.ensureStarted();
+    }
     this.loadInstrument(instrument);
     // 8ms safety margin eliminates Windows WASAPI attack clicks/pops while feeling completely instant
     const now = Tone.immediate() + 0.008;
@@ -1479,50 +1559,59 @@ class KlaSynthAudioEngine {
 
     this.releaseLiveKey(keyId);
 
-    if (instrument === 'stylophone') {
-      if (this.styloVibrato && this.styloVibratoWanted) {
-        this.styloVibrato.wet.value = 1;
+    try {
+      if (instrument === 'stylophone') {
+        if (this.styloVibrato && this.styloVibratoWanted) {
+          this.styloVibrato.wet.value = 1;
+        }
+        const attackAt = Math.max(now, this.lastStyloMonoAttackTime + 0.006);
+        this.lastStyloMonoAttackTime = attackAt;
+        this.styloMono?.triggerAttack(targetNote, attackAt, velocity);
+        this.heldNotes.set(keyId, {
+          instrument,
+          notes: [targetNote],
+          fallback: 'none',
+          attackTime: attackAt,
+        });
+        return targetNote;
       }
-      const attackAt = Math.max(now, this.lastStyloMonoAttackTime + 0.002);
-      this.lastStyloMonoAttackTime = attackAt;
-      this.styloMono?.triggerAttack(targetNote, attackAt, velocity);
-      this.heldNotes.set(keyId, {
-        instrument,
-        notes: [targetNote],
-        fallback: 'none',
-        attackTime: attackAt,
-      });
-      return targetNote;
-    }
 
-    const sampler = this.samplers.get(instrument);
-    if (sampler && sampler.loaded) {
-      sampler.triggerAttack(targetNote, now, velocity);
-      this.heldNotes.set(keyId, {
-        instrument,
-        notes: [targetNote],
-        fallback: 'none',
-        attackTime: now,
-      });
-      return targetNote;
-    }
+      const sampler = this.samplers.get(instrument);
+      if (sampler && sampler.loaded) {
+        sampler.triggerAttack(targetNote, now, velocity);
+        this.heldNotes.set(keyId, {
+          instrument,
+          notes: [targetNote],
+          fallback: 'none',
+          attackTime: now,
+        });
+        return targetNote;
+      }
 
-    if (cfg.sustained) {
-      this.fallbackSustain?.triggerAttack(targetNote, now, velocity * 0.7);
-      this.heldNotes.set(keyId, {
-        instrument,
-        notes: [targetNote],
-        fallback: 'sustain',
-        attackTime: now,
-      });
-    } else {
-      this.fallbackPluck?.triggerAttack(targetNote, now, velocity * 0.75);
-      this.heldNotes.set(keyId, {
-        instrument,
-        notes: [targetNote],
-        fallback: 'pluck',
-        attackTime: now,
-      });
+      if (cfg.sustained) {
+        this.fallbackSustain?.triggerAttack(targetNote, now, velocity * 0.7);
+        this.heldNotes.set(keyId, {
+          instrument,
+          notes: [targetNote],
+          fallback: 'sustain',
+          attackTime: now,
+        });
+      } else {
+        this.fallbackPluck?.triggerAttack(targetNote, now, velocity * 0.75);
+        this.heldNotes.set(keyId, {
+          instrument,
+          notes: [targetNote],
+          fallback: 'pluck',
+          attackTime: now,
+        });
+      }
+    } catch {
+      try {
+        const retryAt = Tone.now() + 0.015;
+        this.fallbackPluck?.triggerAttackRelease(targetNote, '4n', retryAt, velocity * 0.72);
+      } catch {
+        // Ignore transient scheduling error
+      }
     }
     return targetNote;
   }
@@ -1534,6 +1623,9 @@ class KlaSynthAudioEngine {
     velocity = 0.82
   ): string[] {
     if (!this.graphReady) this.initMasterGraph();
+    if (Tone.getContext().state !== 'running') {
+      void this.ensureStarted();
+    }
     this.loadInstrument(instrument);
     const now = Tone.immediate() + 0.008;
     const cfg = getInstrumentById(instrument);
@@ -1541,51 +1633,59 @@ class KlaSynthAudioEngine {
 
     this.releaseLiveKey(keyId);
 
-    if (instrument === 'stylophone') {
-      if (this.styloVibrato && this.styloVibratoWanted) {
-        this.styloVibrato.wet.value = 1;
+    try {
+      if (instrument === 'stylophone') {
+        if (this.styloVibrato && this.styloVibratoWanted) {
+          this.styloVibrato.wet.value = 1;
+        }
+        this.styloPoly?.triggerAttack(targetNotes, now, velocity * 0.75);
+        this.heldNotes.set(keyId, {
+          instrument,
+          notes: targetNotes,
+          fallback: 'none',
+          attackTime: now,
+        });
+        return targetNotes;
       }
-      this.styloPoly?.triggerAttack(targetNotes, now, velocity * 0.75);
-      this.heldNotes.set(keyId, {
-        instrument,
-        notes: targetNotes,
-        fallback: 'none',
-        attackTime: now,
-      });
-      return targetNotes;
-    }
 
-    const sampler = this.samplers.get(instrument);
-    const strum = Math.min(0.015, cfg.strumDelay ?? 0.006);
-    if (sampler && sampler.loaded) {
-      targetNotes.forEach((n, i) =>
-        sampler.triggerAttack(n, now + i * strum, Math.max(0.58, velocity - i * 0.03))
-      );
-      this.heldNotes.set(keyId, {
-        instrument,
-        notes: targetNotes,
-        fallback: 'none',
-        attackTime: now + targetNotes.length * strum,
-      });
-      return targetNotes;
-    }
+      const sampler = this.samplers.get(instrument);
+      const strum = Math.min(0.015, cfg.strumDelay ?? 0.006);
+      if (sampler && sampler.loaded) {
+        targetNotes.forEach((n, i) =>
+          sampler.triggerAttack(n, now + i * strum, Math.max(0.58, velocity - i * 0.03))
+        );
+        this.heldNotes.set(keyId, {
+          instrument,
+          notes: targetNotes,
+          fallback: 'none',
+          attackTime: now + targetNotes.length * strum,
+        });
+        return targetNotes;
+      }
 
-    if (cfg.sustained) {
-      this.fallbackSustain?.triggerAttack(targetNotes, now, velocity * 0.65);
-      this.heldNotes.set(keyId, {
-        instrument,
-        notes: targetNotes,
-        fallback: 'sustain',
-        attackTime: now,
-      });
-    } else {
-      this.fallbackPluck?.triggerAttack(targetNotes, now, velocity * 0.7);
-      this.heldNotes.set(keyId, {
-        instrument,
-        notes: targetNotes,
-        fallback: 'pluck',
-        attackTime: now,
-      });
+      if (cfg.sustained) {
+        this.fallbackSustain?.triggerAttack(targetNotes, now, velocity * 0.65);
+        this.heldNotes.set(keyId, {
+          instrument,
+          notes: targetNotes,
+          fallback: 'sustain',
+          attackTime: now,
+        });
+      } else {
+        this.fallbackPluck?.triggerAttack(targetNotes, now, velocity * 0.7);
+        this.heldNotes.set(keyId, {
+          instrument,
+          notes: targetNotes,
+          fallback: 'pluck',
+          attackTime: now,
+        });
+      }
+    } catch {
+      try {
+        this.fallbackPluck?.triggerAttackRelease(targetNotes, '2n', Tone.now() + 0.015, velocity * 0.68);
+      } catch {
+        // Ignore transient scheduling error
+      }
     }
     return targetNotes;
   }
@@ -1598,40 +1698,44 @@ class KlaSynthAudioEngine {
     // Guarantee releaseAt is strictly after attackTime so ultra-short taps are NEVER dropped by WebAudio
     const releaseAt = Math.max(Tone.immediate(), held.attackTime + 0.008);
 
-    if (held.instrument === 'stylophone') {
-      if (held.notes.length === 1) {
-        const remainingMono = Array.from(this.heldNotes.values()).filter(
-          (h) => h.instrument === 'stylophone' && h.notes.length === 1
-        );
-        if (remainingMono.length === 0) {
-          const monoRelease = Math.max(releaseAt, this.lastStyloMonoAttackTime + 0.008);
-          this.styloMono?.triggerRelease(monoRelease);
-        } else {
-          const prevNote = remainingMono[remainingMono.length - 1].notes[0];
-          this.styloMono?.setNote(prevNote, releaseAt);
+    try {
+      if (held.instrument === 'stylophone') {
+        if (held.notes.length === 1) {
+          const remainingMono = Array.from(this.heldNotes.values()).filter(
+            (h) => h.instrument === 'stylophone' && h.notes.length === 1
+          );
+          if (remainingMono.length === 0) {
+            const monoRelease = Math.max(releaseAt, this.lastStyloMonoAttackTime + 0.008);
+            this.styloMono?.triggerRelease(monoRelease);
+          } else {
+            const prevNote = remainingMono[remainingMono.length - 1].notes[0];
+            this.styloMono?.setNote(prevNote, releaseAt);
+          }
         }
+        if (held.notes.length > 1) {
+          this.styloPoly?.triggerRelease(held.notes, releaseAt);
+        }
+        return;
       }
-      if (held.notes.length > 1) {
-        this.styloPoly?.triggerRelease(held.notes, releaseAt);
-      }
-      return;
-    }
 
-    if (held.fallback === 'sustain') {
+      if (held.fallback === 'sustain') {
+        this.fallbackSustain?.triggerRelease(held.notes, releaseAt);
+        return;
+      }
+      if (held.fallback === 'pluck') {
+        this.fallbackPluck?.triggerRelease(held.notes, releaseAt);
+        return;
+      }
+
+      const sampler = this.samplers.get(held.instrument);
+      if (sampler && sampler.loaded) {
+        sampler.triggerRelease(held.notes, releaseAt);
+      }
       this.fallbackSustain?.triggerRelease(held.notes, releaseAt);
-      return;
-    }
-    if (held.fallback === 'pluck') {
       this.fallbackPluck?.triggerRelease(held.notes, releaseAt);
-      return;
+    } catch {
+      // Ignore release scheduling error
     }
-
-    const sampler = this.samplers.get(held.instrument);
-    if (sampler && sampler.loaded) {
-      sampler.triggerRelease(held.notes, releaseAt);
-    }
-    this.fallbackSustain?.triggerRelease(held.notes, releaseAt);
-    this.fallbackPluck?.triggerRelease(held.notes, releaseAt);
   }
 
   public releaseAllLive(): void {
@@ -1753,14 +1857,22 @@ class KlaSynthAudioEngine {
     }
   }
 
-  public triggerMetronome(isDownbeat: boolean, time: number): void {
+  public triggerMetronome(isDownbeat: boolean, time?: number): void {
     if (!this.metroSynth || this.isCapturingWav) return;
-    this.metroSynth.triggerAttackRelease(isDownbeat ? 'G5' : 'C5', '32n', time, isDownbeat ? 0.6 : 0.28);
+    const t = time ?? Tone.now();
+    this.metroSynth.triggerAttackRelease(isDownbeat ? 'G5' : 'C5', '32n', t, isDownbeat ? 0.6 : 0.28);
   }
 
   public setBpm(bpm: number): void {
     this.currentBpm = bpm;
-    Tone.getTransport().bpm.rampTo(bpm, 0.05);
+    // Never touch Tone.getTransport() before configureContextOnce() has initialized the playback context!
+    if (this.contextConfigured) {
+      try {
+        Tone.getTransport().bpm.rampTo(bpm, 0.05);
+      } catch {
+        // Ignore if transport not yet ready
+      }
+    }
     const echoSec = this.computeEchoDelaySec(bpm);
     this.trackChannels.forEach((channel) => {
       if (channel.echo) {
@@ -1783,11 +1895,19 @@ class KlaSynthAudioEngine {
   }
 
   public setStutter(active: boolean): void {
+    this.stutterActive = active;
     if (!this.stutterGate || !this.stutterLfo) return;
     if (active) {
-      this.stutterLfo.frequency.value = Tone.getTransport().bpm.value / 15;
-      this.stutterLfo.connect(this.stutterGate.gain);
-      this.stutterLfo.start();
+      try {
+        this.stutterLfo.frequency.value = Math.max(2, this.currentBpm / 15);
+        this.stutterLfo.connect(this.stutterGate.gain);
+        if (this.stutterLfo.state !== 'started') {
+          this.stutterLfo.start();
+        }
+      } catch {
+        this.stutterActive = false;
+        this.stutterGate.gain.value = 1;
+      }
     } else {
       try {
         this.stutterLfo.stop();
@@ -1795,8 +1915,14 @@ class KlaSynthAudioEngine {
       } catch {
         // Ignore if not running
       }
-      this.stutterGate.gain.cancelScheduledValues(Tone.now());
-      this.stutterGate.gain.rampTo(1, 0.02);
+      try {
+        const t = Tone.immediate();
+        this.stutterGate.gain.cancelScheduledValues(t);
+        this.stutterGate.gain.setValueAtTime(1, t);
+        this.stutterGate.gain.value = 1;
+      } catch {
+        // Ignore
+      }
     }
   }
 
@@ -1825,6 +1951,36 @@ class KlaSynthAudioEngine {
   public getWaveformValues(): Float32Array | null {
     if (!this.waveform) return null;
     return this.waveform.getValue();
+  }
+
+  public getSpectralBands(): { bass: number; mid: number; high: number; energy: number } {
+    if (!this.freqAnalyser || !this.freqBuffer) {
+      return { bass: 0, mid: 0, high: 0, energy: 0 };
+    }
+    this.freqAnalyser.getByteFrequencyData(this.freqBuffer);
+    const buf = this.freqBuffer;
+    const len = buf.length; // 128 bins (~172Hz/bin at 44.1kHz)
+    let bassSum = 0;
+    let midSum = 0;
+    let highSum = 0;
+
+    // Bins 0..3 (~0–680 Hz): lows / warmth / kick & bass
+    const bassEnd = Math.min(len, 4);
+    for (let i = 0; i < bassEnd; i++) bassSum += buf[i];
+    const bass = Math.min(1, bassSum / (Math.max(1, bassEnd) * 210));
+
+    // Bins 4..18 (~680–3100 Hz): melody, chords, vocals
+    const midEnd = Math.min(len, 19);
+    for (let i = bassEnd; i < midEnd; i++) midSum += buf[i];
+    const mid = Math.min(1, midSum / (Math.max(1, midEnd - bassEnd) * 185));
+
+    // Bins 19..64 (~3100–11000 Hz): sparkles, hi-hats, air, shimmer
+    const highEnd = Math.min(len, 65);
+    for (let i = midEnd; i < highEnd; i++) highSum += buf[i];
+    const high = Math.min(1, highSum / (Math.max(1, highEnd - midEnd) * 145));
+
+    const energy = Math.min(1, bass * 0.42 + mid * 0.38 + high * 0.2);
+    return { bass, mid, high, energy };
   }
 
   public getStatus(): SampleStatusMap {

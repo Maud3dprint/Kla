@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   limit,
   onSnapshot,
   query,
@@ -11,7 +12,13 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { DEFAULT_QUICK_SLOTS, INSTRUMENTS, SCALES } from '../data/musicTheory';
+import {
+  DEFAULT_QUICK_SLOTS,
+  INSTRUMENTS,
+  isValidSectionId,
+  normalizeSectionsList,
+  SCALES,
+} from '../data/musicTheory';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   InstrumentId,
@@ -24,7 +31,6 @@ import { triggerBlobDownload } from './wavExport';
 
 const DEVICE_LABEL_KEY = 'klasynth_device_label_v1';
 const VALID_ID_RE = /^[a-zA-Z0-9_-]+$/;
-const VALID_SECTIONS: SectionId[] = ['A', 'B', 'C', 'D'];
 
 export interface WorkspaceSyncPayload {
   songName: string;
@@ -36,6 +42,9 @@ export interface WorkspaceSyncPayload {
   trackVolumes: Partial<Record<InstrumentId, number>>;
   trackFx: Partial<Record<InstrumentId, TrackFxSettings>>;
   chainSections: boolean;
+  sections?: SectionId[];
+  sectionLabels?: Partial<Record<SectionId, string>>;
+  arrangement?: SectionId[];
   events: LooperNoteEvent[];
 }
 
@@ -144,11 +153,44 @@ function sanitizeTrackFx(raw: unknown): Record<string, TrackFxSettings> {
   return out;
 }
 
+function sanitizeSections(
+  raw: unknown,
+  events: LooperNoteEvent[],
+  arrangement?: SectionId[]
+): SectionId[] {
+  const input = Array.isArray(raw)
+    ? raw.filter((s): s is SectionId => isValidSectionId(s)).slice(0, 64)
+    : undefined;
+  return normalizeSectionsList(input, events, arrangement).slice(0, 64);
+}
+
+function sanitizeSectionLabels(raw: unknown): Partial<Record<SectionId, string>> {
+  const out: Partial<Record<SectionId, string>> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  let count = 0;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (count >= 64) break;
+    if (isValidSectionId(k) && typeof v === 'string') {
+      const cleaned = v.trim().slice(0, 24);
+      if (cleaned.length > 0) {
+        out[k] = cleaned;
+        count += 1;
+      }
+    }
+  }
+  return out;
+}
+
+function sanitizeArrangement(raw: unknown): SectionId[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((s): s is SectionId => isValidSectionId(s)).slice(0, 64);
+}
+
 function sanitizeEvents(raw: unknown): LooperNoteEvent[] {
   if (!Array.isArray(raw)) return [];
   const out: LooperNoteEvent[] = [];
   for (const item of raw) {
-    if (out.length >= 512) break;
+    if (out.length >= 2048) break;
     if (!item || typeof item !== 'object') continue;
     const ev = item as Partial<LooperNoteEvent>;
     if (
@@ -161,10 +203,7 @@ function sanitizeEvents(raw: unknown): LooperNoteEvent[] {
     ) {
       continue;
     }
-    const section: SectionId =
-      typeof ev.section === 'string' && VALID_SECTIONS.includes(ev.section as SectionId)
-        ? (ev.section as SectionId)
-        : 'A';
+    const section: SectionId = isValidSectionId(ev.section) ? ev.section : 'A';
     const type =
       ev.type === 'chord' ||
       ev.type === 'note' ||
@@ -241,6 +280,10 @@ export async function pushWorkspaceToCloud(
   const safeDevice = (deviceLabel.trim() || detectDefaultDeviceLabel()).slice(0, 64);
   const safeSongName = (payload.songName.trim() || 'Ma boucle').slice(0, 100);
 
+  const cleanEvents = sanitizeEvents(payload.events);
+  const cleanArrangement = sanitizeArrangement(payload.arrangement);
+  const cleanSections = sanitizeSections(payload.sections, cleanEvents, cleanArrangement);
+
   const body = {
     songName: safeSongName,
     scaleId: sanitizeScaleId(payload.scaleId),
@@ -251,7 +294,10 @@ export async function pushWorkspaceToCloud(
     trackVolumes: sanitizeTrackVolumes(payload.trackVolumes),
     trackFx: sanitizeTrackFx(payload.trackFx),
     chainSections: Boolean(payload.chainSections),
-    events: sanitizeEvents(payload.events),
+    sections: cleanSections,
+    sectionLabels: sanitizeSectionLabels(payload.sectionLabels),
+    arrangement: cleanArrangement,
+    events: cleanEvents,
     deviceLabel: safeDevice,
     clientRev: Math.max(0, Math.floor(clientRev)),
     updatedAt: serverTimestamp(),
@@ -283,6 +329,10 @@ export async function saveSongToCloud(
   const ref = doc(db, 'users', uid, 'songs', safeSongId);
   const safeDevice = (deviceLabel.trim() || detectDefaultDeviceLabel()).slice(0, 64);
 
+  const cleanEvents = sanitizeEvents(song.events);
+  const cleanArrangement = sanitizeArrangement(song.arrangement);
+  const cleanSections = sanitizeSections(song.sections, cleanEvents, cleanArrangement);
+
   const body = {
     name: (song.name.trim() || 'Ma boucle').slice(0, 100),
     scaleId: sanitizeScaleId(song.scaleId),
@@ -293,7 +343,10 @@ export async function saveSongToCloud(
     trackVolumes: sanitizeTrackVolumes(song.trackVolumes),
     trackFx: sanitizeTrackFx(song.trackFx ?? {}),
     chainSections: Boolean(song.chainSections),
-    events: sanitizeEvents(song.events),
+    sections: cleanSections,
+    sectionLabels: sanitizeSectionLabels(song.sectionLabels),
+    arrangement: cleanArrangement,
+    events: cleanEvents,
     deviceLabel: safeDevice,
     updatedAtMs: typeof song.updatedAt === 'number' && song.updatedAt > 0 ? song.updatedAt : Date.now(),
     updatedAt: serverTimestamp(),
@@ -327,6 +380,66 @@ export async function deleteSongFromCloud(uid: string, songId: string): Promise<
   }
 }
 
+function parseRemoteWorkspaceDoc(data: Record<string, unknown>): RemoteWorkspaceSnapshot {
+  const updatedAtObj = data.updatedAt as { toMillis?: () => number } | undefined;
+  const ts =
+    updatedAtObj && typeof updatedAtObj.toMillis === 'function'
+      ? updatedAtObj.toMillis()
+      : Date.now();
+  const cleanEvents = sanitizeEvents(data.events);
+  const cleanArrangement = sanitizeArrangement(data.arrangement);
+  const cleanSections = sanitizeSections(data.sections, cleanEvents, cleanArrangement);
+  return {
+    songName: typeof data.songName === 'string' ? data.songName : 'Ma boucle',
+    scaleId: sanitizeScaleId(data.scaleId),
+    bpm: clampNum(data.bpm, 60, 165, 86),
+    reverb: clampNum(data.reverb, 0, 100, 32),
+    filter: clampNum(data.filter, 0, 100, 100),
+    quickSlots: sanitizeQuickSlots(data.quickSlots),
+    trackVolumes: sanitizeTrackVolumes(data.trackVolumes) as Partial<Record<InstrumentId, number>>,
+    trackFx: sanitizeTrackFx(data.trackFx) as Partial<Record<InstrumentId, TrackFxSettings>>,
+    chainSections: Boolean(data.chainSections),
+    sections: cleanSections,
+    sectionLabels: sanitizeSectionLabels(data.sectionLabels),
+    arrangement: cleanArrangement,
+    events: cleanEvents,
+    deviceLabel: typeof data.deviceLabel === 'string' ? data.deviceLabel : 'Autre appareil',
+    clientRev: typeof data.clientRev === 'number' ? data.clientRev : 0,
+    updatedAtMs: ts,
+  };
+}
+
+export async function fetchWorkspaceFromCloud(
+  uid: string
+): Promise<RemoteWorkspaceSnapshot | null> {
+  const path = `users/${uid}/workspace/current`;
+  const ref = doc(db, 'users', uid, 'workspace', 'current');
+  try {
+    let snap;
+    try {
+      snap = await getDocFromServer(ref);
+    } catch {
+      snap = await getDoc(ref);
+    }
+    if (!snap.exists()) return null;
+    return parseRemoteWorkspaceDoc(snap.data() as Record<string, unknown>);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export function formatCloudErrorMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  const lower = raw.toLowerCase();
+  if (lower.includes('offline') || lower.includes('network') || lower.includes('unavailable')) {
+    return 'Appareil hors ligne ou réseau instable. Vérifiez le Wi-Fi / 4G puis réessayez.';
+  }
+  if (lower.includes('permission') || lower.includes('insufficient')) {
+    return 'Accès Cloud refusé : vérifiez que vous êtes connecté avec le même compte vérifié (ou utilisez le QR Code).';
+  }
+  return 'Synchronisation Cloud interrompue. Réessayez ou utilisez le QR Code instantané.';
+}
+
 export function subscribeCloudWorkspace(
   uid: string,
   onUpdate: (snapshot: RemoteWorkspaceSnapshot | null) => void,
@@ -341,25 +454,7 @@ export function subscribeCloudWorkspace(
         onUpdate(null);
         return;
       }
-      const data = snap.data();
-      const ts = data.updatedAt && typeof data.updatedAt.toMillis === 'function'
-        ? data.updatedAt.toMillis()
-        : Date.now();
-      onUpdate({
-        songName: typeof data.songName === 'string' ? data.songName : 'Ma boucle',
-        scaleId: sanitizeScaleId(data.scaleId),
-        bpm: clampNum(data.bpm, 60, 165, 86),
-        reverb: clampNum(data.reverb, 0, 100, 32),
-        filter: clampNum(data.filter, 0, 100, 100),
-        quickSlots: sanitizeQuickSlots(data.quickSlots),
-        trackVolumes: sanitizeTrackVolumes(data.trackVolumes) as Partial<Record<InstrumentId, number>>,
-        trackFx: sanitizeTrackFx(data.trackFx) as Partial<Record<InstrumentId, TrackFxSettings>>,
-        chainSections: Boolean(data.chainSections),
-        events: sanitizeEvents(data.events),
-        deviceLabel: typeof data.deviceLabel === 'string' ? data.deviceLabel : 'Autre appareil',
-        clientRev: typeof data.clientRev === 'number' ? data.clientRev : 0,
-        updatedAtMs: ts,
-      });
+      onUpdate(parseRemoteWorkspaceDoc(snap.data() as Record<string, unknown>));
     },
     (error) => {
       try {
@@ -388,6 +483,9 @@ export function subscribeCloudSongs(
       const list: SavedSong[] = snap.docs
         .map((d) => {
           const data = d.data();
+          const cleanEvents = sanitizeEvents(data.events);
+          const cleanArrangement = sanitizeArrangement(data.arrangement);
+          const cleanSections = sanitizeSections(data.sections, cleanEvents, cleanArrangement);
           return {
             id: typeof data.songId === 'string' ? data.songId : d.id,
             name: typeof data.name === 'string' ? data.name : 'Sans titre',
@@ -409,7 +507,10 @@ export function subscribeCloudSongs(
               Record<InstrumentId, TrackFxSettings>
             >,
             chainSections: Boolean(data.chainSections),
-            events: sanitizeEvents(data.events),
+            sections: cleanSections,
+            sectionLabels: sanitizeSectionLabels(data.sectionLabels),
+            arrangement: cleanArrangement,
+            events: cleanEvents,
           };
         })
         .sort((a, b) => b.updatedAt - a.updatedAt);
@@ -434,6 +535,9 @@ export interface KlasynthProjectFile {
 }
 
 export function exportProjectToFile(payload: WorkspaceSyncPayload, deviceLabel: string): void {
+  const cleanEvents = sanitizeEvents(payload.events);
+  const cleanArrangement = sanitizeArrangement(payload.arrangement);
+  const cleanSections = sanitizeSections(payload.sections, cleanEvents, cleanArrangement);
   const data: KlasynthProjectFile = {
     format: 'klasynth-project-v1',
     exportedAt: Date.now(),
@@ -450,7 +554,10 @@ export function exportProjectToFile(payload: WorkspaceSyncPayload, deviceLabel: 
       >,
       trackFx: sanitizeTrackFx(payload.trackFx) as Partial<Record<InstrumentId, TrackFxSettings>>,
       chainSections: Boolean(payload.chainSections),
-      events: sanitizeEvents(payload.events),
+      sections: cleanSections,
+      sectionLabels: sanitizeSectionLabels(payload.sectionLabels),
+      arrangement: cleanArrangement,
+      events: cleanEvents,
     },
   };
   const safeName = (payload.songName.trim() || 'mon-projet')
@@ -467,6 +574,9 @@ export function parseProjectFileText(rawText: string): WorkspaceSyncPayload | nu
       Partial<WorkspaceSyncPayload>;
     const src = parsed.workspace && typeof parsed.workspace === 'object' ? parsed.workspace : parsed;
     if (!src || !Array.isArray(src.events)) return null;
+    const cleanEvents = sanitizeEvents(src.events);
+    const cleanArrangement = sanitizeArrangement(src.arrangement);
+    const cleanSections = sanitizeSections(src.sections, cleanEvents, cleanArrangement);
     return {
       songName: typeof src.songName === 'string' ? src.songName.slice(0, 100) : 'Morceau importé',
       scaleId: sanitizeScaleId(src.scaleId),
@@ -477,7 +587,10 @@ export function parseProjectFileText(rawText: string): WorkspaceSyncPayload | nu
       trackVolumes: sanitizeTrackVolumes(src.trackVolumes) as Partial<Record<InstrumentId, number>>,
       trackFx: sanitizeTrackFx(src.trackFx) as Partial<Record<InstrumentId, TrackFxSettings>>,
       chainSections: Boolean(src.chainSections),
-      events: sanitizeEvents(src.events),
+      sections: cleanSections,
+      sectionLabels: sanitizeSectionLabels(src.sectionLabels),
+      arrangement: cleanArrangement,
+      events: cleanEvents,
     };
   } catch {
     return null;

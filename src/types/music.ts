@@ -43,7 +43,7 @@ export type AppViewMode = 'play' | 'midi';
 
 export type ArpMode = 'off' | 'up' | 'updown' | 'pulse';
 
-export type SectionId = 'A' | 'B' | 'C' | 'D';
+export type SectionId = string;
 
 export type StepRecSpan = 1 | 2 | 4 | 8 | 16;
 
@@ -223,6 +223,9 @@ export interface SavedSong {
   trackVolumes: Partial<Record<InstrumentId, number>>;
   trackFx?: Partial<Record<InstrumentId, TrackFxSettings>>;
   chainSections?: boolean;
+  sections?: SectionId[];
+  sectionLabels?: Partial<Record<SectionId, string>>;
+  arrangement?: SectionId[];
   events: LooperNoteEvent[];
 }
 

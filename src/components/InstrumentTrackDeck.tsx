@@ -13,7 +13,6 @@ import {
 import { SampleStatusMap } from '../audio/AudioEngine';
 import { getContrastText, getInstrumentById, INSTRUMENTS } from '../data/musicTheory';
 import { InstrumentId, KeyboardLayout, TrackFxSettings } from '../types/music';
-import { getKeyLabel } from '../utils/keyboardMap';
 
 interface InstrumentTrackDeckProps {
   quickSlots: InstrumentId[];
@@ -63,8 +62,8 @@ export const InstrumentTrackDeck: React.FC<InstrumentTrackDeckProps> = ({
   const activeCfg = getInstrumentById(activeInstrument);
   const activeColor = activeCfg.accentColor;
   const activeContrast = getContrastText(activeColor);
-  const kMute = getKeyLabel('KeyN', keyboardLayout);
-  const kSlash = getKeyLabel('Slash', keyboardLayout);
+  const kMute = 'M';
+  const kFx = 'N';
 
   const echoOn = activeTrackFx.echo > 0;
   const chorusOn = activeTrackFx.chorus > 0;
@@ -99,14 +98,14 @@ export const InstrumentTrackDeck: React.FC<InstrumentTrackDeckProps> = ({
               }}
             />
             <span>{INSTRUMENTS.length} sons</span>
-            <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155]">
+            <kbd className="mobile-hide-kbd font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155]">
               7
             </kbd>
           </button>
         </div>
 
         {/* Barre directe de Volume & Effets pour l'instrument sélectionné */}
-        <div data-tour-id="instrument-fx-bar" className="flex items-center gap-1 min-w-0 overflow-x-auto">
+        <div data-tour-id="instrument-fx-bar" className="flex items-center gap-1 min-w-0 overflow-x-auto no-scrollbar">
           {/* Volume direct de l'instrument cliqué (Shift + ↓ / ↑) */}
           <div
             className="flex items-center gap-1 bg-[#EFF3F7] border rounded-md px-1.5 py-0.5 [@media(max-height:540px)]:py-0 shrink-0"
@@ -223,7 +222,7 @@ export const InstrumentTrackDeck: React.FC<InstrumentTrackDeckProps> = ({
               <button
                 type="button"
                 onClick={onToggleStyloGlide}
-                title="Faire glisser les notes entre elles (touche O)"
+                title="Faire glisser les notes entre elles (Shift + U)"
                 style={
                   styloGlide
                     ? { backgroundColor: activeColor, color: activeContrast }
@@ -237,13 +236,13 @@ export const InstrumentTrackDeck: React.FC<InstrumentTrackDeckProps> = ({
               >
                 <span>Glissé</span>
                 <kbd className="font-mono-tabular text-[8px] font-bold px-0.5 rounded bg-black/15">
-                  O
+                  ⇧U
                 </kbd>
               </button>
               <button
                 type="button"
                 onClick={onToggleStyloVibrato}
-                title="Activer le vibrato rétro du Stylophone (touche P)"
+                title="Activer le vibrato rétro du Stylophone (Shift + I)"
                 style={
                   styloVibrato
                     ? { backgroundColor: activeColor, color: activeContrast }
@@ -257,17 +256,17 @@ export const InstrumentTrackDeck: React.FC<InstrumentTrackDeckProps> = ({
               >
                 <span>Vibr.</span>
                 <kbd className="font-mono-tabular text-[8px] font-bold px-0.5 rounded bg-black/15">
-                  P
+                  ⇧I
                 </kbd>
               </button>
             </>
           )}
 
-          {/* Bouton ouvrant le studio complet d'effets de l'instrument (touche /) */}
+          {/* Bouton ouvrant le studio complet d'effets de l'instrument (touche N) */}
           <button
             type="button"
             onClick={onOpenInstrumentFx}
-            title={`Réglages fins du volume et des effets pour ${activeCfg.name} (touche ${kSlash})`}
+            title={`Réglages fins du volume et des effets pour ${activeCfg.name} (touche ${kFx})`}
             style={
               activeFxCount > 0
                 ? { borderColor: activeColor }
@@ -285,14 +284,14 @@ export const InstrumentTrackDeck: React.FC<InstrumentTrackDeckProps> = ({
                 {activeFxCount}
               </span>
             )}
-            <kbd className="font-mono-tabular text-[8px] font-bold px-1 rounded bg-white/20 text-white">
-              {kSlash}
+            <kbd className="mobile-hide-kbd font-mono-tabular text-[8px] font-bold px-1 rounded bg-white/20 text-white">
+              {kFx}
             </kbd>
           </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-6 gap-1.5 [@media(max-height:540px)]:gap-1">
+      <div className="grid grid-cols-3 sm:grid-cols-6 [@media(max-height:540px)]:grid-cols-6 gap-1.5 [@media(max-height:540px)]:gap-1">
         {quickSlots.map((instId, slotIndex) => {
           const inst = getInstrumentById(instId);
           const color = inst.accentColor;
@@ -319,7 +318,7 @@ export const InstrumentTrackDeck: React.FC<InstrumentTrackDeckProps> = ({
                 backgroundColor: isActive ? `${color}22` : '#EFF3F7',
                 boxShadow: isActive ? `0 0 0 1px ${color} inset` : undefined,
               }}
-              className={`relative rounded-xl [@media(max-height:540px)]:rounded-lg px-2 py-1.5 [@media(max-height:540px)]:py-1 [@media(max-height:540px)]:px-1.5 border transition-all duration-150 cursor-pointer flex flex-col justify-between min-h-[48px] [@media(max-height:540px)]:min-h-0 [@media(max-height:540px)]:h-8 overflow-hidden hover:brightness-[0.98] ${
+              className={`relative rounded-xl [@media(max-height:540px)]:rounded-lg px-2 py-1.5 [@media(max-height:540px)]:py-0.5 [@media(max-height:540px)]:px-1.5 border transition-all duration-150 cursor-pointer flex flex-col justify-between min-h-[46px] [@media(max-height:540px)]:min-h-0 [@media(max-height:540px)]:h-7 overflow-hidden hover:brightness-[0.98] ${
                 isMuted ? 'opacity-55' : ''
               }`}
             >

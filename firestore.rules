@@ -44,8 +44,27 @@ service cloud.firestore {
 
     function isValidEventsList(events) {
       return events is list &&
-        events.size() <= 512 &&
+        events.size() <= 2048 &&
         (events.size() == 0 || events[0] is map);
+    }
+
+    function isValidSectionsList(sections) {
+      return sections is list &&
+        sections.size() >= 1 &&
+        sections.size() <= 64 &&
+        sections[0] is string &&
+        sections[0].size() >= 1 &&
+        sections[0].size() <= 4;
+    }
+
+    function isValidSectionLabels(labels) {
+      return labels is map && labels.size() <= 64;
+    }
+
+    function isValidArrangement(arrangement) {
+      return arrangement is list &&
+        arrangement.size() <= 64 &&
+        (arrangement.size() == 0 || (arrangement[0] is string && arrangement[0].size() >= 1 && arrangement[0].size() <= 4));
     }
 
     function isValidTrackVolumes(volumes) {
@@ -90,6 +109,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'ownerId', 'songName', 'scaleId', 'bpm', 'reverb', 'filter',
           'quickSlots', 'trackVolumes', 'trackFx', 'chainSections',
+          'sections', 'sectionLabels', 'arrangement',
           'events', 'deviceLabel', 'clientRev', 'createdAt', 'updatedAt'
         ]) &&
         data.ownerId is string &&
@@ -107,6 +127,9 @@ service cloud.firestore {
         isValidTrackVolumes(data.trackVolumes) &&
         isValidTrackFx(data.trackFx) &&
         data.chainSections is bool &&
+        (!('sections' in data) || isValidSectionsList(data.sections)) &&
+        (!('sectionLabels' in data) || isValidSectionLabels(data.sectionLabels)) &&
+        (!('arrangement' in data) || isValidArrangement(data.arrangement)) &&
         isValidEventsList(data.events) &&
         data.deviceLabel is string &&
         data.deviceLabel.size() >= 1 &&
@@ -125,6 +148,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'ownerId', 'songId', 'name', 'scaleId', 'bpm', 'reverb', 'filter',
           'quickSlots', 'trackVolumes', 'trackFx', 'chainSections',
+          'sections', 'sectionLabels', 'arrangement',
           'events', 'deviceLabel', 'updatedAtMs', 'createdAt', 'updatedAt'
         ]) &&
         data.ownerId is string &&
@@ -145,6 +169,9 @@ service cloud.firestore {
         isValidTrackVolumes(data.trackVolumes) &&
         isValidTrackFx(data.trackFx) &&
         data.chainSections is bool &&
+        (!('sections' in data) || isValidSectionsList(data.sections)) &&
+        (!('sectionLabels' in data) || isValidSectionLabels(data.sectionLabels)) &&
+        (!('arrangement' in data) || isValidArrangement(data.arrangement)) &&
         isValidEventsList(data.events) &&
         data.deviceLabel is string &&
         data.deviceLabel.size() >= 1 &&
@@ -205,6 +232,7 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly([
             'songName', 'scaleId', 'bpm', 'reverb', 'filter',
             'quickSlots', 'trackVolumes', 'trackFx', 'chainSections',
+            'sections', 'sectionLabels', 'arrangement',
             'events', 'deviceLabel', 'clientRev', 'updatedAt'
           ]) &&
           hasValidParentUser(userId);
@@ -248,6 +276,7 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly([
             'name', 'scaleId', 'bpm', 'reverb', 'filter',
             'quickSlots', 'trackVolumes', 'trackFx', 'chainSections',
+            'sections', 'sectionLabels', 'arrangement',
             'events', 'deviceLabel', 'updatedAtMs', 'updatedAt'
           ]) &&
           hasValidParentUser(userId);

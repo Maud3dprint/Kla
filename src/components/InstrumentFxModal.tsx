@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { RotateCcw, Sliders, Sparkles, Volume2, X } from 'lucide-react';
 import { getContrastText, getInstrumentById } from '../data/musicTheory';
 import { InstrumentId, KeyboardLayout, TrackFxSettings } from '../types/music';
-import { getKeyLabel } from '../utils/keyboardMap';
 
 export const DEFAULT_TRACK_FX: TrackFxSettings = {
   echo: 0,
@@ -79,7 +78,7 @@ export const InstrumentFxModal: React.FC<InstrumentFxModalProps> = ({
   const inst = getInstrumentById(activeInstrument);
   const color = inst.accentColor;
   const contrast = getContrastText(color);
-  const kSlash = getKeyLabel('Slash', keyboardLayout);
+  const kFx = 'N';
 
   useEffect(() => {
     if (!open) return;
@@ -92,7 +91,7 @@ export const InstrumentFxModal: React.FC<InstrumentFxModalProps> = ({
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const code = e.code;
 
-      if (code === 'Escape' || code === 'Slash') {
+      if (code === 'Escape' || code === 'KeyN' || code === 'Slash') {
         e.preventDefault();
         onClose();
         return;
@@ -235,7 +234,7 @@ export const InstrumentFxModal: React.FC<InstrumentFxModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Fermer"
-              title={`Fermer (Échap ou ${kSlash})`}
+              title={`Fermer (Échap ou ${kFx})`}
               className="flex items-center gap-1 px-2 py-1 rounded-md text-[#475569] hover:text-[#17212E] hover:bg-[#D5DFE9] cursor-pointer"
             >
               <kbd className="font-mono-tabular text-[9px] font-bold px-1 rounded bg-[#D8E0E8] text-[#334155]">

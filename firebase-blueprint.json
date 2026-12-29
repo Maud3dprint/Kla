@@ -86,11 +86,23 @@
         },
         "chainSections": {
           "type": "boolean",
-          "description": "Whether sections A->D chain during playback."
+          "description": "Whether sections chain during playback."
+        },
+        "sections": {
+          "type": "array",
+          "description": "Ordered list of song section IDs (A..Z, AA.., max 64)."
+        },
+        "sectionLabels": {
+          "type": "object",
+          "description": "Optional map of section IDs to role labels (Couplet, Refrain, etc.)."
+        },
+        "arrangement": {
+          "type": "array",
+          "description": "Optional ordered playback arrangement of section IDs (max 64)."
         },
         "events": {
           "type": "array",
-          "description": "Native list of looper note event maps (max 512)."
+          "description": "Native list of looper note event maps (max 2048)."
         },
         "deviceLabel": {
           "type": "string",
@@ -188,11 +200,23 @@
         },
         "chainSections": {
           "type": "boolean",
-          "description": "Whether sections A->D chain during playback."
+          "description": "Whether sections chain during playback."
+        },
+        "sections": {
+          "type": "array",
+          "description": "Ordered list of song section IDs (A..Z, AA.., max 64)."
+        },
+        "sectionLabels": {
+          "type": "object",
+          "description": "Optional map of section IDs to role labels."
+        },
+        "arrangement": {
+          "type": "array",
+          "description": "Optional ordered playback arrangement of section IDs (max 64)."
         },
         "events": {
           "type": "array",
-          "description": "Native list of looper note event maps (max 512)."
+          "description": "Native list of looper note event maps (max 2048)."
         },
         "deviceLabel": {
           "type": "string",
