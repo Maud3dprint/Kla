@@ -11,7 +11,11 @@ import {
   DEFAULT_SECTIONS,
   DRUM_PADS,
   DRUM_SEQUENCER_LANES,
+  formatNoteLabel,
+  getChordPrimaryLabel,
+  getChordSecondaryLabel,
   getInstrumentById,
+  getMelodyPrimaryLabel,
   getNextSectionId,
   getScaleById,
   INSTRUMENTS,
@@ -38,6 +42,7 @@ import {
   KeyboardLayout,
   LooperNoteEvent,
   MelodySlot,
+  NoteNotation,
   PresetGroove,
   SampleEffectPreset,
   SavedSong,
@@ -126,6 +131,7 @@ const STORAGE_KEY = 'klasynth_state_v2';
 interface SavedSession {
   scaleId: string;
   keyboardLayout: KeyboardLayout;
+  noteNotation?: NoteNotation;
   bpm: number;
   reverb: number;
   filter: number;
@@ -199,6 +205,7 @@ function loadSavedSession(): SavedSession | null {
     return {
       scaleId: typeof parsed.scaleId === 'string' ? parsed.scaleId : 'a-minor',
       keyboardLayout: parsed.keyboardLayout === 'azerty' ? 'azerty' : 'qwerty',
+      noteNotation: parsed.noteNotation === 'en' ? 'en' : 'fr',
       bpm: typeof parsed.bpm === 'number' ? parsed.bpm : 86,
       reverb: typeof parsed.reverb === 'number' ? parsed.reverb : 32,
       filter: typeof parsed.filter === 'number' ? parsed.filter : 100,
@@ -268,6 +275,9 @@ export default function App() {
   const [activeSampleLane, setActiveSampleLane] = useState<CustomSampleId>('sample_0');
   const [keyboardLayout, setKeyboardLayout] = useState<KeyboardLayout>(
     saved?.keyboardLayout ?? 'qwerty'
+  );
+  const [noteNotation, setNoteNotation] = useState<NoteNotation>(
+    saved?.noteNotation ?? 'fr'
   );
   const [octaveShift, setOctaveShift] = useState<number>(0);
 
@@ -527,6 +537,11 @@ export default function App() {
   const customSamplesRef = useRef(customSamples);
   const heldChordsRef = useRef<ChordSlot[]>([]);
   const arpCounterRef = useRef(0);
+  const lastArpTriggerAtRef = useRef(0);
+  const lastStepArpChordCodeRef = useRef<string | null>(null);
+  const writeStepRecordEventRef = useRef<
+    ((ev: Omit<LooperNoteEvent, 'id' | 'step' | 'section'>) => void) | null
+  >(null);
   const lastLiveDisplayRef = useRef(0);
   const repeatIdRef = useRef<number | null>(null);
   const pressTimersRef = useRef<Record<string, number>>({});
@@ -549,7 +564,9 @@ export default function App() {
   const stepRecActiveRef = useRef<boolean>(stepRecActive);
   const stepRecSpanRef = useRef<StepRecSpan>(stepRecSpan);
   const autoOpenLcdOnPlayRef = useRef<boolean>(autoOpenLcdOnPlay);
+  const pocketLcdOpenRef = useRef<boolean>(pocketLcdOpen);
   const keyboardLayoutRef = useRef<KeyboardLayout>(keyboardLayout);
+  const noteNotationRef = useRef<NoteNotation>(noteNotation);
   const visualTriggerIdRef = useRef<number>(0);
   const liveHoldTrackerRef = useRef<Map<string, { startedAt: number; eventId: string | null }>>(
     new Map()
@@ -577,6 +594,7 @@ export default function App() {
   activeTechnoLaneRef.current = activeTechnoLane;
   activeSampleLaneRef.current = activeSampleLane;
   keyboardLayoutRef.current = keyboardLayout;
+  noteNotationRef.current = noteNotation;
   trackVolumesRef.current = trackVolumes;
   scaleIdRef.current = scaleId;
   bpmRef.current = fx.bpm;
@@ -589,6 +607,7 @@ export default function App() {
   stepRecActiveRef.current = stepRecActive;
   stepRecSpanRef.current = stepRecSpan;
   autoOpenLcdOnPlayRef.current = autoOpenLcdOnPlay;
+  pocketLcdOpenRef.current = pocketLcdOpen;
 
   const getTargetSection = useCallback((): SectionId => {
     return isPlayingRef.current && chainSectionsRef.current
@@ -710,6 +729,7 @@ export default function App() {
       const payload: SavedSession = {
         scaleId,
         keyboardLayout,
+        noteNotation,
         bpm: fx.bpm,
         reverb: fx.reverb,
         filter: fx.filter,
@@ -731,6 +751,7 @@ export default function App() {
   }, [
     scaleId,
     keyboardLayout,
+    noteNotation,
     fx.bpm,
     fx.reverb,
     fx.filter,
@@ -922,7 +943,7 @@ export default function App() {
     }
   }, []);
 
-  // Arpeggiator / Auto-Rhythm step trigger
+  // Arpeggiator / Auto-Rhythm step trigger (works in Live Rec AND calmly in Mode Pas à pas!)
   const triggerArpStep = useCallback(
     (chord: ChordSlot) => {
       const inst = activeInstrumentRef.current;
@@ -930,6 +951,8 @@ export default function App() {
       const mode = arpModeRef.current;
       if (mode === 'off') return;
 
+      lastArpTriggerAtRef.current = performance.now();
+      const inStepRec = stepRecActiveRef.current && !isPlayingRef.current;
       const cfg = getInstrumentById(inst);
       const rawNotes = inst === 'ukulele' ? chord.ukuleleNotes : chord.notes;
       const notes = cfg.octaveOffset
@@ -938,8 +961,7 @@ export default function App() {
 
       if (mode === 'pulse') {
         audioEngine.triggerChord(inst, notes, '8n', undefined, 0.76, false);
-        recordEventIfArmed({
-          step: currentStepRef.current,
+        const pulseEvent: Omit<LooperNoteEvent, 'id' | 'step' | 'section'> = {
           instrument: inst,
           type: 'chord',
           notes,
@@ -947,7 +969,15 @@ export default function App() {
           fullLabel: `${chord.symbol} — ${chord.frenchName}`,
           duration: '8n',
           velocity: 0.76,
-        });
+        };
+        if (inStepRec) {
+          writeStepRecordEventRef.current?.(pulseEvent);
+        } else {
+          recordEventIfArmed({
+            step: currentStepRef.current,
+            ...pulseEvent,
+          });
+        }
         return;
       }
 
@@ -959,8 +989,7 @@ export default function App() {
       const note = seq[arpCounterRef.current % seq.length];
       arpCounterRef.current += 1;
       audioEngine.triggerNote(inst, note, '8n', undefined, 0.82, false);
-      recordEventIfArmed({
-        step: currentStepRef.current,
+      const arpEvent: Omit<LooperNoteEvent, 'id' | 'step' | 'section'> = {
         instrument: inst,
         type: 'note',
         notes: [note],
@@ -968,24 +997,43 @@ export default function App() {
         fullLabel: `${note} · Arpège ${chord.symbol}`,
         duration: '8n',
         velocity: 0.82,
-      });
+      };
+      if (inStepRec) {
+        writeStepRecordEventRef.current?.(arpEvent);
+      } else {
+        recordEventIfArmed({
+          step: currentStepRef.current,
+          ...arpEvent,
+        });
+      }
     },
     [recordEventIfArmed]
   );
 
-  // Run arpeggiator clock synced to BPM whenever arpMode !== 'off'
+  // Run arpeggiator clock synced to BPM whenever arpMode !== 'off' (exact elapsed timing prevents double-triggers on short taps)
   useEffect(() => {
     if (arpMode === 'off') {
       heldChordsRef.current = [];
+      lastStepArpChordCodeRef.current = null;
       return;
     }
-    const intervalMs = Math.max(95, Math.round((60000 / fx.bpm) / 2));
     const timer = window.setInterval(() => {
       const held = heldChordsRef.current;
       if (held.length === 0) return;
+      const inStepRec = stepRecActiveRef.current && !isPlayingRef.current;
+      const beatMs = 60000 / bpmRef.current;
+      const intervalMs = inStepRec
+        ? stepRecSpanRef.current === 1
+          ? Math.max(120, Math.round(beatMs / 4))
+          : stepRecSpanRef.current === 2
+            ? Math.max(130, Math.round(beatMs / 2))
+            : Math.max(180, Math.round(beatMs))
+        : Math.max(95, Math.round(beatMs / 2));
+
+      if (performance.now() - lastArpTriggerAtRef.current < intervalMs - 8) return;
       const activeChord = held[held.length - 1];
       triggerArpStep(activeChord);
-    }, intervalMs);
+    }, 24);
 
     return () => window.clearInterval(timer);
   }, [arpMode, fx.bpm, triggerArpStep]);
@@ -1156,7 +1204,9 @@ export default function App() {
         setCurrentStep(step);
         setPlayingSection(drawSection);
         setPlayingOrderIdx(drawOrderIdx);
-        setPocketVisualPulse(pulseSnapshot);
+        if (pocketLcdOpenRef.current) {
+          setPocketVisualPulse(pulseSnapshot);
+        }
         if (chordDisplayEvent && Date.now() - lastLiveDisplayRef.current > 700) {
           setActiveDisplay({
             primary: chordDisplayEvent.label,
@@ -1173,10 +1223,16 @@ export default function App() {
   }, [fx.bpm, fx.reverb, fx.filter, fx.styloGlide, fx.styloVibrato, playLooperEvent]);
 
   const stopTransport = useCallback(() => {
-    Tone.getTransport().stop();
-    if (repeatIdRef.current !== null) {
-      Tone.getTransport().clear(repeatIdRef.current);
-      repeatIdRef.current = null;
+    if (audioEngine.isContextConfigured() || isPlayingRef.current || repeatIdRef.current !== null) {
+      try {
+        Tone.getTransport().stop();
+        if (repeatIdRef.current !== null) {
+          Tone.getTransport().clear(repeatIdRef.current);
+          repeatIdRef.current = null;
+        }
+      } catch {
+        // Ignore if transport not yet started
+      }
     }
     setIsPlaying(false);
     setIsRecording(false);
@@ -1191,9 +1247,15 @@ export default function App() {
 
   useEffect(() => {
     return () => {
-      Tone.getTransport().stop();
-      if (repeatIdRef.current !== null) {
-        Tone.getTransport().clear(repeatIdRef.current);
+      if (audioEngine.isContextConfigured() || repeatIdRef.current !== null) {
+        try {
+          Tone.getTransport().stop();
+          if (repeatIdRef.current !== null) {
+            Tone.getTransport().clear(repeatIdRef.current);
+          }
+        } catch {
+          // Ignore
+        }
       }
       audioEngine.releaseAllLive();
     };
@@ -1342,6 +1404,78 @@ export default function App() {
     },
     [advanceStepRecCursor]
   );
+  writeStepRecordEventRef.current = writeStepRecordEvent;
+
+  const writeStepRecordBatch = useCallback(
+    (
+      batch: Array<Omit<LooperNoteEvent, 'id' | 'step' | 'section'>>,
+      displayLabel: string
+    ) => {
+      if (batch.length === 0) return;
+      const step = sequencerCursorRef.current;
+      const sec = activeSectionRef.current;
+      const span = stepRecSpanRef.current;
+      const opt = STEP_REC_OPTIONS.find((o) => o.span === span) ?? STEP_REC_OPTIONS[1];
+      const baseTs = Date.now();
+
+      setEvents((prev) => {
+        setUndoStack((stack) => [
+          ...stack.slice(-24),
+          { events: prev, cursorStep: step, section: sec },
+        ]);
+
+        let cleaned = prev;
+        const created: LooperNoteEvent[] = [];
+
+        batch.forEach((ev, idx) => {
+          const duration =
+            ev.type === 'drum' || ev.type === 'techno'
+              ? '16n'
+              : ev.type === 'sample'
+                ? '4n'
+                : opt.duration;
+
+          cleaned =
+            ev.type === 'note' || ev.type === 'chord'
+              ? cleaned.filter(
+                  (item) =>
+                    !(
+                      getEventSection(item) === sec &&
+                      item.step === step &&
+                      item.instrument === ev.instrument
+                    )
+                )
+              : cleaned.filter(
+                  (item) =>
+                    !(
+                      getEventSection(item) === sec &&
+                      item.step === step &&
+                      item.instrument === ev.instrument &&
+                      item.notes[0] === ev.notes[0]
+                    )
+                );
+
+          created.push({
+            ...ev,
+            id: `step-${baseTs}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+            section: sec,
+            step,
+            duration,
+          });
+        });
+
+        return [...cleaned, ...created];
+      });
+
+      if (sec !== 'A' && !chainSectionsRef.current) {
+        setChainSections(true);
+        chainSectionsRef.current = true;
+      }
+
+      advanceStepRecCursor(step, sec, span, displayLabel);
+    },
+    [advanceStepRecCursor]
+  );
 
   const handleStepRecRest = useCallback(() => {
     const step = sequencerCursorRef.current;
@@ -1358,6 +1492,7 @@ export default function App() {
   }, [advanceStepRecCursor, flashDisplay]);
 
   const handleToggleStepRec = useCallback(() => {
+    lastStepArpChordCodeRef.current = null;
     setStepRecActive((prev) => {
       const next = !prev;
       stepRecActiveRef.current = next;
@@ -2169,24 +2304,38 @@ export default function App() {
         const cfg = getInstrumentById(inst);
 
         const now = Date.now();
+        const notation = noteNotationRef.current;
         lastLiveDisplayRef.current = now;
         setActiveDisplay({
-          primary: chord.symbol,
-          secondary: `${chord.frenchName} · ${cfg.shortName}`,
+          primary: getChordPrimaryLabel(chord, notation),
+          secondary: `${getChordSecondaryLabel(chord, notation)} · ${cfg.shortName}`,
           instrumentName: cfg.name,
           timestamp: now,
         });
 
         if (arpModeRef.current !== 'off') {
+          const inStepRec = stepRecActiveRef.current && !isPlayingRef.current;
           if (!alreadyReleased && !heldChordsRef.current.some((c) => c.code === chord.code)) {
             heldChordsRef.current = [...heldChordsRef.current, chord];
           }
-          arpCounterRef.current = 0;
+          if (inStepRec) {
+            if (lastStepArpChordCodeRef.current !== chord.code) {
+              arpCounterRef.current = 0;
+              lastStepArpChordCodeRef.current = chord.code;
+            }
+          } else {
+            arpCounterRef.current = 0;
+          }
           if (!alreadyReleased) setCodePressed(chord.code, true);
           triggerArpStep(chord);
-          if (gameOpenRef.current && GUIDED_GAME_LESSONS[gameIndexRef.current]?.id === 'L08_ARPEGGIO_TIP') {
-            gameArpDoneRef.current = true;
-            advanceGameCounter('L08_ARPEGGIO_TIP', gameStepProgressRef.current + 1);
+          if (gameOpenRef.current) {
+            const curLessonId = GUIDED_GAME_LESSONS[gameIndexRef.current]?.id;
+            if (curLessonId === 'L08_ARPEGGIO_TIP') {
+              gameArpDoneRef.current = true;
+              advanceGameCounter('L08_ARPEGGIO_TIP', gameStepProgressRef.current + 1);
+            } else if (inStepRec && curLessonId === 'L07_STEP_REC') {
+              advanceGameCounter('L07_STEP_REC', gameStepProgressRef.current + 1);
+            }
           }
           return;
         }
@@ -2287,10 +2436,14 @@ export default function App() {
         }
 
         const now = Date.now();
+        const notation = noteNotationRef.current;
         lastLiveDisplayRef.current = now;
         setActiveDisplay({
-          primary: slot.frenchLabel,
-          secondary: `${actualPlayed} · ${cfg.shortName}`,
+          primary: getMelodyPrimaryLabel(slot, notation),
+          secondary:
+            notation === 'en'
+              ? `${actualPlayed} (${formatNoteLabel(actualPlayed, 'fr', false)}) · ${cfg.shortName}`
+              : `${actualPlayed} · ${cfg.shortName}`,
           instrumentName: cfg.name,
           timestamp: now,
         });
@@ -2393,6 +2546,9 @@ export default function App() {
         });
 
         if (stepRecActiveRef.current && !isPlayingRef.current) {
+          if (DRUM_SEQUENCER_LANES.includes(padId)) {
+            setActiveDrumLane(padId);
+          }
           writeStepRecordEvent({
             instrument: 'drums',
             type: 'drum',
@@ -2423,9 +2579,43 @@ export default function App() {
       const combo = DRUM_COMBOS[comboIndex];
       if (!combo) return;
       void audioEngine.ensureStarted().then(() => {
+        const baseAt = Tone.immediate() + 0.018;
         combo.pads.forEach((padId, idx) => {
-          const offset = idx === 0 ? undefined : Tone.now() + 0.04;
-          audioEngine.triggerDrum(padId, offset);
+          audioEngine.triggerDrum(padId, baseAt + idx * 0.032);
+        });
+        flashCode(code, 150);
+        const now = Date.now();
+        lastLiveDisplayRef.current = now;
+        setActiveDisplay({
+          primary: combo.label,
+          secondary: 'Batterie · Rythme double',
+          instrumentName: 'Batterie',
+          timestamp: now,
+        });
+
+        if (stepRecActiveRef.current && !isPlayingRef.current) {
+          const primaryLane = combo.pads.find((p) => DRUM_SEQUENCER_LANES.includes(p));
+          if (primaryLane) {
+            setActiveDrumLane(primaryLane);
+          }
+          writeStepRecordBatch(
+            combo.pads.map((padId) => {
+              const pad = DRUM_PADS.find((p) => p.id === padId);
+              return {
+                instrument: 'drums' as const,
+                type: 'drum' as const,
+                notes: [padId],
+                label: pad?.shortName ?? padId,
+                fullLabel: pad?.name ?? padId,
+                duration: '16n',
+              };
+            }),
+            combo.label
+          );
+          return;
+        }
+
+        combo.pads.forEach((padId) => {
           const pad = DRUM_PADS.find((p) => p.id === padId);
           recordEventIfArmed({
             step: currentStepRef.current,
@@ -2437,18 +2627,9 @@ export default function App() {
             duration: '16n',
           });
         });
-        flashCode(code, 150);
-        const now = Date.now();
-        lastLiveDisplayRef.current = now;
-        setActiveDisplay({
-          primary: combo.label,
-          secondary: 'Batterie · Rythme double',
-          instrumentName: 'Batterie',
-          timestamp: now,
-        });
       });
     },
-    [flashCode, recordEventIfArmed]
+    [flashCode, recordEventIfArmed, writeStepRecordBatch]
   );
 
   const handleTriggerTechno = useCallback(
@@ -2468,6 +2649,9 @@ export default function App() {
         });
 
         if (stepRecActiveRef.current && !isPlayingRef.current) {
+          if (TECHNO_SEQUENCER_LANES.includes(padId)) {
+            setActiveTechnoLane(padId);
+          }
           writeStepRecordEvent({
             instrument: 'techno_kick',
             type: 'techno',
@@ -2498,9 +2682,43 @@ export default function App() {
       const combo = TECHNO_COMBOS[comboIndex];
       if (!combo) return;
       void audioEngine.ensureStarted().then(() => {
+        const baseAt = Tone.immediate() + 0.018;
         combo.pads.forEach((padId, idx) => {
-          const offset = idx === 0 ? undefined : Tone.now() + 0.03;
-          audioEngine.triggerTechno(padId, offset);
+          audioEngine.triggerTechno(padId, baseAt + idx * 0.026);
+        });
+        flashCode(code, 150);
+        const now = Date.now();
+        lastLiveDisplayRef.current = now;
+        setActiveDisplay({
+          primary: combo.label,
+          secondary: 'Techno · Combo Club',
+          instrumentName: 'Techno Boum-Boum',
+          timestamp: now,
+        });
+
+        if (stepRecActiveRef.current && !isPlayingRef.current) {
+          const primaryLane = combo.pads.find((p) => TECHNO_SEQUENCER_LANES.includes(p));
+          if (primaryLane) {
+            setActiveTechnoLane(primaryLane);
+          }
+          writeStepRecordBatch(
+            combo.pads.map((padId) => {
+              const pad = TECHNO_PADS.find((p) => p.id === padId);
+              return {
+                instrument: 'techno_kick' as const,
+                type: 'techno' as const,
+                notes: [padId],
+                label: pad?.shortName ?? padId,
+                fullLabel: pad?.name ?? padId,
+                duration: '16n',
+              };
+            }),
+            combo.label
+          );
+          return;
+        }
+
+        combo.pads.forEach((padId) => {
           const pad = TECHNO_PADS.find((p) => p.id === padId);
           recordEventIfArmed({
             step: currentStepRef.current,
@@ -2512,18 +2730,9 @@ export default function App() {
             duration: '16n',
           });
         });
-        flashCode(code, 150);
-        const now = Date.now();
-        lastLiveDisplayRef.current = now;
-        setActiveDisplay({
-          primary: combo.label,
-          secondary: 'Techno · Combo Club',
-          instrumentName: 'Techno Boum-Boum',
-          timestamp: now,
-        });
       });
     },
-    [flashCode, recordEventIfArmed]
+    [flashCode, recordEventIfArmed, writeStepRecordBatch]
   );
 
   const handleFillTechno4x4 = useCallback(() => {
@@ -4827,6 +5036,7 @@ export default function App() {
           stepProgress={gameStepProgress}
           justCompleted={gameJustCompleted}
           layout={keyboardLayout}
+          noteNotation={noteNotation}
           scale={scale}
           scaleId={scaleId}
           activeInstrument={activeInstrument}
@@ -4863,6 +5073,9 @@ export default function App() {
           onClearCurrentMelody={handleClearCurrentGameMelody}
           onToggleLayout={() =>
             setKeyboardLayout((prev) => (prev === 'qwerty' ? 'azerty' : 'qwerty'))
+          }
+          onToggleNoteNotation={() =>
+            setNoteNotation((prev) => (prev === 'fr' ? 'en' : 'fr'))
           }
           onSelectSlot={(idx) => {
             void audioEngine.ensureStarted();
@@ -4999,6 +5212,10 @@ export default function App() {
           onToggleKeyboardLayout={() =>
             setKeyboardLayout((prev) => (prev === 'qwerty' ? 'azerty' : 'qwerty'))
           }
+          noteNotation={noteNotation}
+          onToggleNoteNotation={() =>
+            setNoteNotation((prev) => (prev === 'fr' ? 'en' : 'fr'))
+          }
           activeDisplay={activeDisplay}
           presetMenuOpen={presetMenuOpen}
           onSetPresetMenuOpen={setPresetMenuOpen}
@@ -5073,6 +5290,7 @@ export default function App() {
                 sectionLabels={sectionLabels}
                 arrangement={arrangement}
                 keyboardLayout={keyboardLayout}
+                noteNotation={noteNotation}
                 keyboardActive={!anyOverlayOpen}
                 onSelectInstrument={handleSelectInstrumentFromMidi}
                 events={events}
@@ -5183,6 +5401,7 @@ export default function App() {
                 <SequencerFxDeck
                   activeInstrument={activeInstrument}
                   keyboardLayout={keyboardLayout}
+                  noteNotation={noteNotation}
                   sections={sections}
                   sectionLabels={sectionLabels}
                   arrangement={arrangement}
@@ -5241,6 +5460,7 @@ export default function App() {
                     activeChordSymbol={liveGuideState.chordSymbol}
                     activeColor={getInstrumentById(activeInstrument).accentColor}
                     isPlaying={isPlaying}
+                    noteNotation={noteNotation}
                     onPlayDirectNote={handlePlayDirectBoardNote}
                     onClose={() => setRealInstrumentOpen(false)}
                   />
@@ -5251,6 +5471,7 @@ export default function App() {
                   scale={scale}
                   activeInstrument={activeInstrument}
                   keyboardLayout={keyboardLayout}
+                  noteNotation={noteNotation}
                   octaveShift={octaveShift}
                   onChangeOctave={(delta) =>
                     setOctaveShift((prev) => Math.max(-1, Math.min(1, prev + delta)))

@@ -39,6 +39,8 @@ export type InstrumentCategory =
 
 export type KeyboardLayout = 'qwerty' | 'azerty';
 
+export type NoteNotation = 'fr' | 'en';
+
 export type AppViewMode = 'play' | 'midi';
 
 export type ArpMode = 'off' | 'up' | 'updown' | 'pulse';

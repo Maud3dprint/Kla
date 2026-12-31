@@ -16,6 +16,7 @@ import {
   CUSTOM_SAMPLE_SLOTS,
   DRUM_PADS,
   DRUM_SEQUENCER_LANES,
+  formatEventStepLabel,
   getContrastText,
   getInstrumentById,
   getNextSectionId,
@@ -31,6 +32,7 @@ import {
   InstrumentId,
   KeyboardLayout,
   LooperNoteEvent,
+  NoteNotation,
   SectionId,
   StepRecSpan,
   TechnoPadId,
@@ -40,6 +42,7 @@ import { getKeyLabel } from '../utils/keyboardMap';
 interface SequencerFxDeckProps {
   activeInstrument: InstrumentId;
   keyboardLayout: KeyboardLayout;
+  noteNotation: NoteNotation;
   sections: SectionId[];
   sectionLabels: Partial<Record<SectionId, string>>;
   arrangement: SectionId[];
@@ -94,6 +97,7 @@ const BEAT_GROUPS = [
 export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
   activeInstrument,
   keyboardLayout,
+  noteNotation,
   sections,
   sectionLabels,
   arrangement,
@@ -299,42 +303,7 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
               <span>Pas à pas</span>
             </button>
 
-            {stepRecActive ? (
-              <div className="flex items-center gap-1 shrink-0">
-                <div
-                  className="flex items-center gap-0.5 bg-[#FEF3C7] p-0.5 rounded-md border border-[#F59E0B]/70"
-                  title="Durée de chaque note en mode Pas à pas (Shift + D pour changer)"
-                >
-                  {STEP_REC_OPTIONS.map((opt) => {
-                    const active = stepRecSpan === opt.span;
-                    return (
-                      <button
-                        key={opt.span}
-                        type="button"
-                        onClick={() => onChangeStepRecSpan(opt.span)}
-                        title={opt.label}
-                        className={`px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded text-[10px] font-mono-tabular transition-colors whitespace-nowrap cursor-pointer ${
-                          active
-                            ? 'bg-[#B45309] text-white font-bold'
-                            : 'font-semibold text-[#78350F] hover:bg-[#FDE68A]'
-                        }`}
-                      >
-                        {opt.shortLabel}
-                      </button>
-                    );
-                  })}
-                </div>
-                <button
-                  type="button"
-                  onClick={onStepRecRest}
-                  title="Insérer un silence (sauter des cases vides · clavier : Shift + Espace)"
-                  className="flex items-center gap-0.5 h-6 [@media(max-height:540px)]:h-5 px-1.5 rounded-md bg-[#EFF3F7] hover:bg-[#DFE7EF] border border-[#BDCAD7] text-[10px] font-semibold text-[#17212E] whitespace-nowrap cursor-pointer shrink-0"
-                >
-                  <SkipForward className="w-2.5 h-2.5 text-[#D97706]" />
-                  <span>Silence</span>
-                </button>
-              </div>
-            ) : activeInstrument === 'drums' ? (
+            {activeInstrument === 'drums' ? (
               <div
                 className="flex items-center gap-0.5 bg-[#D8E0E8] p-0.5 rounded-md border border-[#BDCAD7] shrink-0"
                 title={`Changer de piste batterie (touche ${kLane})`}
@@ -463,6 +432,54 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
           </div>
         </div>
 
+        {/* Barre dédiée Mode Pas à pas : toujours visible sur TOUS les instruments (Piano, Basse, Batterie, Techno Boum-Boum, Bruitages) */}
+        {stepRecActive && (
+          <div className="flex flex-wrap items-center justify-between gap-1 bg-[#FEF3C7] border border-[#F59E0B]/80 rounded-lg px-2 py-1 [@media(max-height:540px)]:py-0.5">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-[10px] font-bold text-[#92400E] whitespace-nowrap">
+                {activeInstrument === 'drums' || activeInstrument === 'techno_kick'
+                  ? 'Écart pas :'
+                  : 'Durée pas :'}
+              </span>
+              <div
+                className="flex items-center gap-0.5 bg-[#FFFBEB] p-0.5 rounded-md border border-[#F59E0B]/60"
+                title="Choisir l'écart / durée de chaque note ou coup en mode Pas à pas (Shift + D)"
+              >
+                {STEP_REC_OPTIONS.map((opt) => {
+                  const active = stepRecSpan === opt.span;
+                  return (
+                    <button
+                      key={opt.span}
+                      type="button"
+                      onClick={() => onChangeStepRecSpan(opt.span)}
+                      title={opt.label}
+                      className={`px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded text-[10px] font-mono-tabular transition-colors whitespace-nowrap cursor-pointer ${
+                        active
+                          ? 'bg-[#B45309] text-white font-bold shadow-xs'
+                          : 'font-semibold text-[#78350F] hover:bg-[#FDE68A]'
+                      }`}
+                    >
+                      {opt.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                onClick={onStepRecRest}
+                title="Insérer un silence (sauter des cases vides · clavier : Shift + Espace)"
+                className="flex items-center gap-0.5 h-5 px-1.5 rounded-md bg-white hover:bg-[#FDE68A]/70 border border-[#F59E0B]/70 text-[10px] font-bold text-[#92400E] whitespace-nowrap cursor-pointer shrink-0"
+              >
+                <SkipForward className="w-2.5 h-2.5 text-[#D97706]" />
+                <span>Silence</span>
+              </button>
+            </div>
+            <span className="font-mono-tabular text-[10px] font-bold text-[#92400E] hidden sm:inline landscape-hide whitespace-nowrap">
+              Case {cursorStep + 1}/16 · Shift+D
+            </span>
+          </div>
+        )}
+
         {/* 16 cases colorées selon l'instrument actif + curseur clavier ← → + L */}
         <div className="grid grid-cols-4 gap-1.5 [@media(max-height:540px)]:gap-1">
           {BEAT_GROUPS.map((group, groupIdx) => (
@@ -477,9 +494,13 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
                   !isPlaying &&
                   step > cursorStep &&
                   step < Math.min(16, cursorStep + stepRecSpan);
-                const activeTrackStepEvents = events.filter((ev) => {
-                  if ((ev.section ?? 'A') !== displayedSection) return false;
-                  if (ev.step !== step || ev.instrument !== activeInstrument) return false;
+                const allInstrumentStepEvents = events.filter(
+                  (ev) =>
+                    (ev.section ?? 'A') === displayedSection &&
+                    ev.step === step &&
+                    ev.instrument === activeInstrument
+                );
+                const activeTrackStepEvents = allInstrumentStepEvents.filter((ev) => {
                   if (activeInstrument === 'drums') {
                     return ev.notes[0] === activeDrumLane;
                   }
@@ -493,7 +514,15 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
                 });
 
                 const hasActiveHit = activeTrackStepEvents.length > 0;
-                const stepLabel = hasActiveHit ? activeTrackStepEvents[0].label : '';
+                const hasOtherPercHit =
+                  !hasActiveHit &&
+                  (activeInstrument === 'drums' || activeInstrument === 'techno_kick') &&
+                  allInstrumentStepEvents.length > 0;
+                const stepLabel = hasActiveHit
+                  ? formatEventStepLabel(activeTrackStepEvents[0], noteNotation)
+                  : hasOtherPercHit
+                    ? formatEventStepLabel(allInstrumentStepEvents[0], noteNotation)
+                    : '';
 
                 const stepStyle: React.CSSProperties | undefined = isCurrentPlayhead
                   ? {
@@ -508,7 +537,13 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
                         borderColor: color,
                         color: '#17212E',
                       }
-                    : undefined;
+                    : hasOtherPercHit
+                      ? {
+                          backgroundColor: `${color}14`,
+                          borderColor: `${color}88`,
+                          color: '#334155',
+                        }
+                      : undefined;
 
                 return (
                   <button
@@ -521,11 +556,11 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
                       }
                     }}
                     style={stepStyle}
-                    aria-label={`Temps ${step + 1}${hasActiveHit ? ` — ${stepLabel}` : ''}`}
+                    aria-label={`Temps ${step + 1}${hasActiveHit || hasOtherPercHit ? ` — ${stepLabel}` : ''}`}
                     title={
                       stepRecActive
-                        ? `Placer le curseur Pas à pas sur la case ${step + 1}`
-                        : `Temps ${step + 1}`
+                        ? `Placer le curseur Pas à pas sur la case ${step + 1}${stepLabel ? ` (${stepLabel})` : ''}`
+                        : `Temps ${step + 1}${stepLabel ? ` — ${stepLabel}` : ''}`
                     }
                     className={`relative h-9 sm:h-11 [@media(max-height:540px)]:h-5 rounded-md border flex flex-col items-center justify-center px-0.5 transition-all duration-75 cursor-pointer select-none ${
                       isStepRecTarget
@@ -536,7 +571,7 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
                     } ${
                       isCurrentPlayhead
                         ? '-translate-y-0.5'
-                        : hasActiveHit
+                        : hasActiveHit || hasOtherPercHit
                           ? ''
                           : isStepRecSpanPreview
                             ? 'bg-[#FEF3C7]/50 border-dashed border-[#D97706]/80 text-[#92400E]'
@@ -562,7 +597,9 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
                           activeInstrument === 'sampler'
                           ? '●'
                           : stepLabel.slice(0, 3)
-                        : step + 1}
+                        : hasOtherPercHit
+                          ? stepLabel.slice(0, 3)
+                          : step + 1}
                     </span>
                   </button>
                 );

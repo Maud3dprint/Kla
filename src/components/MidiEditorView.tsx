@@ -18,6 +18,9 @@ import {
   X,
 } from 'lucide-react';
 import {
+  formatScaleDisplayName,
+  getChordPrimaryLabel,
+  getChordSecondaryLabel,
   getInstrumentById,
   INSTRUMENT_CATEGORIES,
   INSTRUMENTS,
@@ -31,6 +34,7 @@ import {
   InstrumentId,
   KeyboardLayout,
   LooperNoteEvent,
+  NoteNotation,
   PresetGroove,
   ScaleDefinition,
   SectionId,
@@ -68,6 +72,7 @@ interface MidiEditorViewProps {
   onOpenLibrary: () => void;
   onOpenInstrumentFx: () => void;
   keyboardLayout: KeyboardLayout;
+  noteNotation: NoteNotation;
   keyboardActive: boolean;
   onSelectInstrument: (id: InstrumentId) => void;
   events: LooperNoteEvent[];
@@ -125,6 +130,7 @@ export const MidiEditorView: React.FC<MidiEditorViewProps> = ({
   onEnsureChainEnabled,
   onToggleChainSections,
   onOpenLibrary,
+  noteNotation,
   keyboardActive,
   onSelectInstrument,
   events: allEvents,
@@ -694,7 +700,11 @@ export const MidiEditorView: React.FC<MidiEditorViewProps> = ({
               {browserTab === 'chords' && (
                 <div className="space-y-1.5">
                   <div className="text-[10px] text-[#8B9BB0] px-1">
-                    Accords de la gamme <strong className="text-[#7EE787]">{scale.name}</strong> (clic = poser sur la piste) :
+                    Accords de la gamme{' '}
+                    <strong className="text-[#7EE787]">
+                      {formatScaleDisplayName(scale, noteNotation)}
+                    </strong>{' '}
+                    (clic = poser sur la piste) :
                   </div>
                   {scale.chords.map((chord, idx) => (
                     <button
@@ -705,13 +715,13 @@ export const MidiEditorView: React.FC<MidiEditorViewProps> = ({
                     >
                       <div className="text-left min-w-0">
                         <div className="text-xs font-extrabold text-[#7EE787]">
-                          {chord.symbol}{' '}
+                          {getChordPrimaryLabel(chord, noteNotation)}{' '}
                           <span className="text-[10px] font-medium text-[#94A3B8]">
                             ({chord.roman})
                           </span>
                         </div>
                         <div className="text-[10px] text-[#CBD5E1] truncate">
-                          {chord.frenchName}
+                          {getChordSecondaryLabel(chord, noteNotation)} · {chord.frenchName}
                         </div>
                       </div>
                       <Music className="w-3.5 h-3.5 text-[#FF8A1E] shrink-0" />
@@ -765,6 +775,7 @@ export const MidiEditorView: React.FC<MidiEditorViewProps> = ({
             activeInstrument={activeInstrument}
             activeSection={activeSection}
             scale={scale}
+            noteNotation={noteNotation}
             events={sectionEvents}
             currentStep={currentStep}
             isPlaying={isPlaying}

@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   Copy,
+  ExternalLink,
   Eye,
   Gift,
   Laptop,
@@ -24,7 +26,7 @@ import {
   GiftEnvelopeConfig,
   GiftEnvelopeTheme,
   GiftMelodyId,
-  isPrivateDevPreviewHost,
+  isAiStudioPreviewUrl,
   loadSavedGiftDraft,
   saveGiftDraft,
 } from '../utils/giftEnvelope';
@@ -67,7 +69,6 @@ export const GiftBuilderModal: React.FC<GiftBuilderModalProps> = ({
   const auditionTimersRef = useRef<number[]>([]);
   const linkInputRef = useRef<HTMLInputElement | null>(null);
   const msgTextareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const onPrivateDevPreview = useMemo(() => isPrivateDevPreviewHost(), []);
 
   const stopAudition = useCallback(() => {
     auditionTimersRef.current.forEach((id) => window.clearTimeout(id));
@@ -147,6 +148,7 @@ export const GiftBuilderModal: React.FC<GiftBuilderModalProps> = ({
   };
 
   const giftUrl = useMemo(() => encodeGiftEnvelopeToUrl(config), [config]);
+  const giftUrlIsPrivatePreview = useMemo(() => isAiStudioPreviewUrl(giftUrl), [giftUrl]);
   const readyMessage = useMemo(
     () => buildReadyToSendGiftMessage(config, giftUrl),
     [config, giftUrl]
@@ -585,25 +587,52 @@ export const GiftBuilderModal: React.FC<GiftBuilderModalProps> = ({
           <div className="rounded-2xl bg-white border border-[#CBD5E1] p-4 space-y-4">
             <div>
               <h3 className="text-sm font-bold text-[#17212E]">
-                4. Les adresses de ton application
+                4. Les adresses publiques de ton application
               </h3>
               <p className="text-xs text-[#475569] mt-0.5">
-                {onPrivateDevPreview
-                  ? 'Important : dans l’éditeur AI Studio, l’adresse « ais-dev-… » est privée (elle ne marche que sur ton compte). Le lien cadeau utilise automatiquement l’adresse partagée « ais-pre-… » — ou colle ci-dessous ton adresse publiée si tu l’as déjà déployée.'
-                  : 'Vérifie tes deux adresses ci-dessous (téléphone et ordinateur).'}
+                Colle ci-dessous la <strong>vraie adresse publiée</strong> de KlaSynth (celle
+                donnée après avoir cliqué sur « Publier » — sans « ais-dev- » ni « ais-pre- »).
               </p>
             </div>
 
+            {giftUrlIsPrivatePreview && (
+              <div className="rounded-xl bg-[#FEF3C7] border border-[#F59E0B] p-3.5 text-xs text-[#78350F] space-y-1.5">
+                <div className="flex items-center gap-2 font-bold text-[#92400E]">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>Attention : ce lien est encore une adresse d’aperçu privée AI Studio !</span>
+                </div>
+                <p className="leading-relaxed">
+                  Les adresses en <span className="font-mono-tabular font-semibold">ais-dev-…</span>{' '}
+                  ou <span className="font-mono-tabular font-semibold">ais-pre-…</span> affichent{' '}
+                  <strong>« Page introuvable »</strong> sur le téléphone de quelqu’un d’autre.
+                  Pour que ça marche : ouvre l’adresse donnée par <strong>Publier</strong> (ou
+                  colle-la dans le champ ci-dessous) avant de copier ton lien cadeau.
+                </p>
+              </div>
+            )}
+
             <div className="space-y-1.5">
               <label htmlFor="gift-host-url" className="block text-xs font-bold text-[#334155]">
-                Adresse publique de ton appli (celle qui héberge l’enveloppe cadeau)
+                Adresse publique publiée (celle qui ouvre l’enveloppe cadeau)
               </label>
               <input
                 id="gift-host-url"
                 type="url"
                 value={config.envelopeHostUrl ?? ''}
-                onChange={(e) => updateField('envelopeHostUrl', e.target.value)}
-                placeholder="https://…"
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setConfig((prev) => {
+                    const next: GiftEnvelopeConfig = {
+                      ...prev,
+                      envelopeHostUrl: val,
+                      phoneUrl: isAiStudioPreviewUrl(prev.phoneUrl) || prev.phoneUrl === prev.envelopeHostUrl ? val : prev.phoneUrl,
+                      pcUrl: isAiStudioPreviewUrl(prev.pcUrl) || prev.pcUrl === prev.envelopeHostUrl ? val : prev.pcUrl,
+                    };
+                    saveGiftDraft(next);
+                    return next;
+                  });
+                }}
+                placeholder="Colle ici ton adresse publiée (ex : https://klasynth-….a.run.app)"
                 className="w-full h-11 px-3 rounded-xl bg-[#F8FAFC] border border-[#CBD5E1] text-xs font-mono-tabular text-[#17212E] focus:outline-none focus:border-[#0284C7]"
               />
             </div>
@@ -650,11 +679,21 @@ export const GiftBuilderModal: React.FC<GiftBuilderModalProps> = ({
           {/* Ready-to-send Short Link & SMS / WhatsApp message preview */}
           <div className="rounded-2xl bg-[#EFF3F7] border border-[#CBD5E1] p-4 space-y-3">
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label htmlFor="gift-final-link" className="text-xs font-bold text-[#17212E]">
                   Lien direct de l’enveloppe cadeau (court et cliquable)
                 </label>
-                <span className="text-[11px] text-[#475569]">Clique pour tout sélectionner</span>
+                {!giftUrlIsPrivatePreview && (
+                  <a
+                    href={giftUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs font-semibold text-[#0369A1] hover:underline flex items-center gap-1"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    <span>Vérifier ce lien</span>
+                  </a>
+                )}
               </div>
               <input
                 id="gift-final-link"

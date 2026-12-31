@@ -24,11 +24,17 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { audioEngine } from '../audio/AudioEngine';
-import { getContrastText, PRESET_GROOVES, SCALES } from '../data/musicTheory';
+import {
+  formatScaleDisplayName,
+  getContrastText,
+  PRESET_GROOVES,
+  SCALES,
+} from '../data/musicTheory';
 import {
   ActiveDisplayInfo,
   AppViewMode,
   KeyboardLayout,
+  NoteNotation,
   PresetGroove,
   ScaleDefinition,
 } from '../types/music';
@@ -49,6 +55,8 @@ interface TopTransportDeckProps {
   onToggleMetronome: () => void;
   keyboardLayout: KeyboardLayout;
   onToggleKeyboardLayout: () => void;
+  noteNotation: NoteNotation;
+  onToggleNoteNotation: () => void;
   activeDisplay: ActiveDisplayInfo;
   presetMenuOpen: boolean;
   onSetPresetMenuOpen: (open: boolean) => void;
@@ -87,6 +95,8 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
   onToggleMetronome,
   keyboardLayout,
   onToggleKeyboardLayout,
+  noteNotation,
+  onToggleNoteNotation,
   activeDisplay,
   presetMenuOpen,
   onSetPresetMenuOpen,
@@ -346,7 +356,7 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
         >
           {SCALES.map((s) => (
             <option key={s.id} value={s.id} className="bg-[#EFF3F7] text-[#17212E]">
-              {s.name} ({s.mood})
+              {formatScaleDisplayName(s, noteNotation)} ({s.mood})
             </option>
           ))}
         </select>
@@ -628,6 +638,23 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
           <span className="hidden [@media(max-height:540px)]:inline">
             {keyboardLayout === 'qwerty' ? 'QW' : 'AZ'}
           </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onToggleNoteNotation}
+          title={
+            noteNotation === 'fr'
+              ? 'Notes en français (Do Ré Mi · La min) — Cliquer pour passer en anglais (C D E · Am Em)'
+              : 'Notes en anglais (C=Do · D=Ré · E=Mi · F=Fa · G=Sol · A=La · B=Si) — Cliquer pour revenir en français'
+          }
+          className={`flex items-center gap-0.5 h-8 [@media(max-height:540px)]:h-6 px-1.5 rounded-md border text-[10px] font-mono-tabular font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            noteNotation === 'en'
+              ? 'bg-[#E0F2FE] hover:bg-[#BAE6FD] border-[#0284C7]/70 text-[#0369A1]'
+              : 'bg-[#EFF3F7] hover:bg-[#DFE7EF] border-[#BDCAD7] text-[#17212E]'
+          }`}
+        >
+          <span>{noteNotation === 'fr' ? 'Do·Ré' : 'C·D·E'}</span>
         </button>
 
         <button

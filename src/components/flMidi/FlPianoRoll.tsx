@@ -15,12 +15,17 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { getContrastText, getInstrumentById } from '../../data/musicTheory';
+import {
+  formatChordSymbol,
+  getContrastText,
+  getInstrumentById,
+} from '../../data/musicTheory';
 import {
   CustomSampleId,
   CustomSampleMeta,
   InstrumentId,
   LooperNoteEvent,
+  NoteNotation,
   ScaleDefinition,
   SectionId,
 } from '../../types/music';
@@ -47,6 +52,7 @@ interface FlPianoRollProps {
   activeInstrument: InstrumentId;
   activeSection: SectionId;
   scale: ScaleDefinition;
+  noteNotation: NoteNotation;
   events: LooperNoteEvent[];
   currentStep: number;
   isPlaying: boolean;
@@ -75,6 +81,7 @@ export const FlPianoRoll: React.FC<FlPianoRollProps> = ({
   activeInstrument,
   activeSection,
   scale,
+  noteNotation,
   events,
   currentStep,
   isPlaying,
@@ -189,14 +196,19 @@ export const FlPianoRoll: React.FC<FlPianoRollProps> = ({
             midi: m,
             step: ev.step,
             span,
-            label: ev.type === 'chord' && idx === 0 ? ev.label : `${midiToFrenchLabel(m)}${Math.floor(m / 12) - 1}`,
+            label:
+              ev.type === 'chord' && idx === 0
+                ? formatChordSymbol(ev.label, noteNotation, true)
+                : noteNotation === 'en'
+                  ? midiToNoteName(m)
+                  : `${midiToFrenchLabel(m)}${Math.floor(m / 12) - 1}`,
             isChordMember: ev.type === 'chord',
           });
         });
       }
     }
     return list;
-  }, [instEvents, isPercussive, padRows]);
+  }, [instEvents, isPercussive, noteNotation, padRows]);
 
   // Ghost blocks for other melodic instruments in this section
   const ghostBlocks = useMemo(() => {
@@ -1005,8 +1017,9 @@ export const FlPianoRoll: React.FC<FlPianoRollProps> = ({
                               row.isC || isRoot ? 'font-extrabold' : 'font-semibold'
                             }`}
                           >
-                            {row.frenchName}
-                            {row.isC ? row.octave : ''}
+                            {noteNotation === 'en'
+                              ? row.note
+                              : `${row.frenchName}${row.isC ? row.octave : ''}`}
                           </span>
                         </span>
                         <span
@@ -1022,7 +1035,7 @@ export const FlPianoRoll: React.FC<FlPianoRollProps> = ({
                                   : 'text-[#64748B]'
                           }`}
                         >
-                          {row.note}
+                          {noteNotation === 'en' ? row.frenchName : row.note}
                         </span>
                       </button>
                     );

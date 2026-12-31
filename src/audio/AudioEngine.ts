@@ -59,16 +59,25 @@ function percentToGain(percent: number): number {
   return Math.pow(clamped / 80, 1.15);
 }
 
-// Smooth analog tanh soft-clipper curve: mathematically prevents ANY digital clipping (> +/-0.95)
-// without the pumping/buzzing distortion of a fast brickwall DynamicsCompressor limiter.
+// Extended-range (4x headroom) linear-to-tanh studio soft-clipper curve.
+// Input is scaled by 0.25 before WaveShaperNode so [-4.0, +4.0] (+12 dB overshoot!) maps cleanly inside [-1, +1]
+// with ZERO hard-clipping corners. Signals <= 0.72 pass 100% linearly (zero distortion on clean piano/bass).
+const SOFT_CLIP_MAX_INPUT = 4.0;
 function createSoftClipCurve(samples = 4096): Float32Array<ArrayBuffer> {
   const curve = new Float32Array(new ArrayBuffer(samples * 4));
+  const kneeStart = 0.72;
   const ceiling = 0.94;
+  const headroom = ceiling - kneeStart;
   for (let i = 0; i < samples; i++) {
-    const x = (i * 2) / (samples - 1) - 1;
-    // Linear up to ~0.65, then smooth hyperbolic tangent knee capping cleanly at +/-0.94
-    const driven = x * 1.35;
-    curve[i] = Math.tanh(driven) * ceiling;
+    const u = (i * 2) / (samples - 1) - 1; // [-1, +1]
+    const x = u * SOFT_CLIP_MAX_INPUT; // [-4, +4]
+    const absX = Math.abs(x);
+    if (absX <= kneeStart) {
+      curve[i] = x;
+    } else {
+      const excess = absX - kneeStart;
+      curve[i] = Math.sign(x) * (kneeStart + headroom * Math.tanh(excess / headroom));
+    }
   }
   return curve;
 }
@@ -100,6 +109,8 @@ class KlaSynthAudioEngine {
   private masterReverb: Tone.Reverb | null = null;
   private masterComp: Tone.Compressor | null = null;
   private masterMakeUp: Tone.Gain | null = null;
+  private masterLimiter: Tone.Compressor | null = null;
+  private masterPreClip: Tone.Gain | null = null;
   private masterSoftClip: WaveShaperNode | null = null;
   private masterOut: Tone.Gain | null = null;
   private waveform: Tone.Waveform | null = null;
@@ -196,21 +207,54 @@ class KlaSynthAudioEngine {
   private statusListeners = new Set<StatusListener>();
 
   private stutterActive = false;
+  private lastVoiceTime = new Map<string, number>();
 
-  // Configure desktop AudioContext BEFORE any Tone.start() or Tone.getTransport() call ever happens
+  private computeMasterMakeUpGain(percent: number): number {
+    const clamped = Math.max(50, Math.min(200, Math.round(percent)));
+    // Clean, distortion-free studio range: 50% = 0.72x, 100% = 1.0x, 140% = 1.22x, 200% = 1.55x
+    return 0.45 + (clamped / 100) * 0.55;
+  }
+
+  private safeVoiceTime(voiceKey: string, requestedTime?: number, minGapSec = 0.01): number {
+    const floorNow = Tone.immediate() + 0.008;
+    const base =
+      requestedTime !== undefined && Number.isFinite(requestedTime)
+        ? Math.max(requestedTime, floorNow)
+        : Math.max(Tone.now(), floorNow);
+    const prev = this.lastVoiceTime.get(voiceKey) ?? 0;
+    const safe = Math.max(base, prev + minGapSec);
+    this.lastVoiceTime.set(voiceKey, safe);
+    return safe;
+  }
+
+  // Configure AudioContext BEFORE any Tone.start() or Tone.getTransport() call ever happens
   private configureContextOnce(): void {
     if (this.contextConfigured) return;
     this.contextConfigured = true;
     if (typeof navigator === 'undefined') return;
     const isDesktop = !/android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent);
-    if (isDesktop) {
-      try {
-        // 'playback' buffer + 120ms lookAhead completely eliminates Windows WASAPI crackling/dropouts
-        Tone.setContext(new Tone.Context({ latencyHint: 'playback', lookAhead: 0.12 }), true);
-      } catch {
-        // Fallback to default context
-      }
+    const targetLookAhead = isDesktop ? 0.12 : 0.08;
+    try {
+      // 'playback' (desktop) / 'balanced' (mobile) prevents audio buffer underruns & crackling
+      Tone.setContext(
+        new Tone.Context({
+          latencyHint: isDesktop ? 'playback' : 'balanced',
+          lookAhead: targetLookAhead,
+        }),
+        true
+      );
+    } catch {
+      // Fallback to existing context below
     }
+    try {
+      Tone.getContext().lookAhead = targetLookAhead;
+    } catch {
+      // Ignore
+    }
+  }
+
+  public isContextConfigured(): boolean {
+    return this.contextConfigured;
   }
 
   public subscribeStatus(listener: StatusListener): () => void {
@@ -227,6 +271,7 @@ class KlaSynthAudioEngine {
   }
 
   public isReady(): boolean {
+    if (!this.contextConfigured || !this.graphReady) return false;
     const rawState = (Tone.getContext().rawContext as AudioContext | undefined)?.state;
     return Tone.getContext().state === 'running' && rawState === 'running' && this.graphReady;
   }
@@ -308,8 +353,7 @@ class KlaSynthAudioEngine {
       // Ignore
     }
     if (this.masterMakeUp) {
-      // 100% = 1.25x, 140% (default) = 1.85x, 200% = 2.75x (cleanly soft-clipped before output)
-      const gain = 0.55 + (clamped / 100) * 1.1;
+      const gain = this.computeMasterMakeUpGain(clamped);
       this.masterMakeUp.gain.rampTo(gain, 0.04);
     }
   }
@@ -696,8 +740,8 @@ class KlaSynthAudioEngine {
 
     const rawCtx = Tone.getContext().rawContext as AudioContext;
 
-    // Clean unity headroom input bus + 32Hz sub-sonic filter (removes speaker-crackling DC/sub rumble)
-    this.masterBus = new Tone.Gain(1.0);
+    // Clean summing headroom (-2.85 dB) + 32Hz sub-sonic filter (prevents speaker-crackling DC/sub buildup across stacked tracks)
+    this.masterBus = new Tone.Gain(0.72);
     this.masterSubCut = new Tone.Filter({
       type: 'highpass',
       frequency: 32,
@@ -737,23 +781,33 @@ class KlaSynthAudioEngine {
       wet: 1,
     });
 
-    // Musical glue compressor (160ms release = ZERO bass-wave crackling or pumping!)
+    // Gentle musical glue compressor (220ms release = ZERO bass-wave crackling or pumping)
     this.masterComp = new Tone.Compressor({
-      threshold: -16,
-      ratio: 3.5,
-      attack: 0.012,
-      release: 0.16,
-      knee: 12,
+      threshold: -15,
+      ratio: 3.0,
+      attack: 0.015,
+      release: 0.22,
+      knee: 16,
     });
 
-    // Clean loudness makeup gain controlled by user's Master Volume (default 140% = YouTube loudness)
-    const initialMakeUp = 0.55 + (this.masterVolumePercent / 100) * 1.1;
+    // Clean calibrated makeup gain controlled by user's Master Volume
+    const initialMakeUp = this.computeMasterMakeUpGain(this.masterVolumePercent);
     this.masterMakeUp = new Tone.Gain(initialMakeUp);
 
-    // Smooth analog soft-clipper WaveShaperNode (mathematically caps peaks at +/-0.94 with zero harsh digital clipping)
+    // Transparent peak safety limiter to catch simultaneous chord + bass + kick transients before clipping
+    this.masterLimiter = new Tone.Compressor({
+      threshold: -2.5,
+      ratio: 14,
+      attack: 0.004,
+      release: 0.14,
+      knee: 6,
+    });
+
+    // 4x-headroom linear-to-tanh soft-clipper: 100% distortion-free below 0.72, silky cap at +/-0.94 up to +12 dB overshoot
+    this.masterPreClip = new Tone.Gain(1 / SOFT_CLIP_MAX_INPUT);
     const softClip = rawCtx.createWaveShaper();
     softClip.curve = createSoftClipCurve();
-    softClip.oversample = '2x';
+    softClip.oversample = 'none';
     this.masterSoftClip = softClip;
 
     this.masterOut = new Tone.Gain(1.0);
@@ -775,9 +829,9 @@ class KlaSynthAudioEngine {
     // Wire parallel reverb send: stutterGate -> reverbSendGain -> reverbHighpass -> masterReverb -> masterComp
     this.stutterGate.chain(this.reverbSendGain, this.reverbHighpass, this.masterReverb, this.masterComp);
 
-    // Wire mastering output: masterComp -> masterMakeUp -> masterSoftClip -> masterOut
-    this.masterComp.connect(this.masterMakeUp);
-    Tone.connect(this.masterMakeUp, softClip);
+    // Wire mastering output: masterComp -> masterMakeUp -> masterLimiter -> masterPreClip -> masterSoftClip -> masterOut
+    this.masterComp.chain(this.masterMakeUp, this.masterLimiter, this.masterPreClip);
+    Tone.connect(this.masterPreClip, softClip);
     Tone.connect(softClip, this.masterOut);
 
     // Tap waveform & FFT analyser in parallel so analysis can never interfere with main speaker output
@@ -876,55 +930,55 @@ class KlaSynthAudioEngine {
 
     // Club Techno Boum-Boum — cleanly gain-staged so it hits punchy WITHOUT clipping or drowning Piano/Accordion/Violin
     const technoTrackGain = this.getTrackGain('techno_kick');
-    const technoBus = new Tone.Gain(0.82).connect(technoTrackGain);
+    const technoBus = new Tone.Gain(0.72).connect(technoTrackGain);
 
     // 1. Classic TR-909 Club Kick + crisp transient click
-    const kick909Eq = new Tone.Filter({ type: 'peaking', frequency: 64, Q: 1.2, gain: 3 }).connect(technoBus);
+    const kick909Eq = new Tone.Filter({ type: 'peaking', frequency: 64, Q: 1.2, gain: 2.5 }).connect(technoBus);
     this.techKick909 = new Tone.MembraneSynth({
       pitchDecay: 0.055,
       octaves: 5.8,
       oscillator: { type: 'sine' },
-      envelope: { attack: 0.002, decay: 0.3, sustain: 0.01, release: 0.12 },
+      envelope: { attack: 0.003, decay: 0.28, sustain: 0.01, release: 0.1 },
     }).connect(kick909Eq);
-    this.techKick909.volume.value = -4;
+    this.techKick909.volume.value = -4.5;
 
     const clickHp = new Tone.Filter({ type: 'bandpass', frequency: 2400, Q: 1.4 }).connect(technoBus);
     this.techKickClick = new Tone.NoiseSynth({
       noise: { type: 'white' },
       envelope: { attack: 0.001, decay: 0.014, sustain: 0 },
     }).connect(clickHp);
-    this.techKickClick.volume.value = -12;
+    this.techKickClick.volume.value = -13;
 
-    // 2. Hard Rave / Berlin Warehouse Warm Distorted Kick
-    const hardDist = new Tone.Distortion({ distortion: 0.42, oversample: '2x', wet: 0.6 });
-    const hardLp = new Tone.Filter({ type: 'lowpass', frequency: 1850, Q: 1.1 });
+    // 2. Hard Rave / Berlin Warehouse Warm Distorted Kick (followed by 1850Hz lowpass so oversample='none' stays clean & ultra-light CPU)
+    const hardDist = new Tone.Distortion({ distortion: 0.36, oversample: 'none', wet: 0.55 });
+    const hardLp = new Tone.Filter({ type: 'lowpass', frequency: 1850, Q: 1.0 });
     hardDist.chain(hardLp, technoBus);
     this.techHardKick = new Tone.MembraneSynth({
       pitchDecay: 0.068,
-      octaves: 6.5,
+      octaves: 6.2,
       oscillator: { type: 'triangle' },
-      envelope: { attack: 0.002, decay: 0.36, sustain: 0.04, release: 0.14 },
+      envelope: { attack: 0.003, decay: 0.32, sustain: 0.03, release: 0.12 },
     }).connect(hardDist);
-    this.techHardKick.volume.value = -5;
+    this.techHardKick.volume.value = -5.5;
 
     // 3. Deep Club Sub-Bass Boom
     this.techSubBass = new Tone.MembraneSynth({
       pitchDecay: 0.03,
       octaves: 2.0,
       oscillator: { type: 'sine' },
-      envelope: { attack: 0.005, decay: 0.48, sustain: 0.08, release: 0.2 },
+      envelope: { attack: 0.006, decay: 0.44, sustain: 0.06, release: 0.18 },
     }).connect(technoBus);
-    this.techSubBass.volume.value = -4;
+    this.techSubBass.volume.value = -5;
 
-    // 4. Dark Berlin Techno Rolling Sub Rumble (cleanly filtered so it never buzzes)
-    const rumbleLp = new Tone.Filter({ type: 'lowpass', frequency: 165, Q: 1.8 });
-    const rumbleDist = new Tone.Distortion({ distortion: 0.25, oversample: '2x', wet: 0.4 });
+    // 4. Dark Berlin Techno Rolling Sub Rumble (lowpass 165Hz removes all upper aliasing, oversample='none' saves audio CPU)
+    const rumbleLp = new Tone.Filter({ type: 'lowpass', frequency: 165, Q: 1.6 });
+    const rumbleDist = new Tone.Distortion({ distortion: 0.22, oversample: 'none', wet: 0.35 });
     rumbleDist.chain(rumbleLp, technoBus);
     this.techRumble = new Tone.NoiseSynth({
       noise: { type: 'brown' },
-      envelope: { attack: 0.02, decay: 0.22, sustain: 0.06, release: 0.1 },
+      envelope: { attack: 0.02, decay: 0.22, sustain: 0.05, release: 0.1 },
     }).connect(rumbleDist);
-    this.techRumble.volume.value = -3;
+    this.techRumble.volume.value = -4;
 
     // 5. Snappy 909 Club Clap
     const clapBp = new Tone.Filter({ type: 'bandpass', frequency: 1250, Q: 1.1 }).connect(technoBus);
@@ -986,7 +1040,7 @@ class KlaSynthAudioEngine {
       if (this.drumPlayers) return;
       this.sampleStatus.drums = 'loading';
       this.emitStatus();
-      const drumBus = new Tone.Gain(1.15).connect(trackGain);
+      const drumBus = new Tone.Gain(0.95).connect(trackGain);
       this.drumPlayers = new Tone.Players({
         urls: {
           kick: 'https://tonejs.github.io/audio/drum-samples/acoustic-kit/kick.mp3',
@@ -998,6 +1052,8 @@ class KlaSynthAudioEngine {
           tomMid: 'https://tonejs.github.io/audio/drum-samples/acoustic-kit/tom1.mp3',
           perc: 'https://tonejs.github.io/audio/drum-samples/Bongos/tom1.mp3',
         },
+        fadeIn: 0.002,
+        fadeOut: 0.008,
         onload: () => {
           this.sampleStatus.drums = 'ready';
           this.emitStatus();
@@ -1007,7 +1063,7 @@ class KlaSynthAudioEngine {
           this.emitStatus();
         },
       }).connect(drumBus);
-      this.drumPlayers.volume.value = -1;
+      this.drumPlayers.volume.value = -1.5;
       return;
     }
 
@@ -1045,8 +1101,8 @@ class KlaSynthAudioEngine {
           this.emitStatus();
         },
       }).connect(trackGain);
-      // Salamander concert piano samples are recorded with wide classical headroom (~ -22 dBFS): lift +5 dB cleanly
-      sampler.volume.value = (cfg.volumeDb ?? -2) + 5;
+      // Balanced studio headroom so chords + bass + drums stack cleanly with zero distortion
+      sampler.volume.value = (cfg.volumeDb ?? -2) + 2.5;
       this.samplers.set(id, sampler);
       return;
     }
@@ -1075,12 +1131,12 @@ class KlaSynthAudioEngine {
           this.emitStatus();
         },
       }).connect(trackGain);
-      sampler.volume.value = (cfg.volumeDb ?? 1) + 2.5;
+      sampler.volume.value = (cfg.volumeDb ?? 1) + 1.0;
       this.samplers.set(id, sampler);
       return;
     }
 
-    // 3. All Studio MusyngKite SoundFont instruments (normalized +4.5 dB to sit loud & clear alongside drums/techno)
+    // 3. All Studio MusyngKite SoundFont instruments (balanced +2 dB headroom for clean multi-track mixing)
     if (cfg.soundfont) {
       const sampler = new Tone.Sampler({
         urls: SOUNDFONT_NOTE_MAP,
@@ -1095,7 +1151,7 @@ class KlaSynthAudioEngine {
           this.emitStatus();
         },
       }).connect(trackGain);
-      sampler.volume.value = (cfg.volumeDb ?? -2) + 4.5;
+      sampler.volume.value = (cfg.volumeDb ?? -2) + 2.0;
       this.samplers.set(id, sampler);
     }
   }
@@ -1552,8 +1608,8 @@ class KlaSynthAudioEngine {
       void this.ensureStarted();
     }
     this.loadInstrument(instrument);
-    // 8ms safety margin eliminates Windows WASAPI attack clicks/pops while feeling completely instant
-    const now = Tone.immediate() + 0.008;
+    // 18ms safety margin eliminates Windows WASAPI / Bluetooth attack clicks & buffer underruns while feeling instant
+    const now = Tone.immediate() + 0.018;
     const cfg = getInstrumentById(instrument);
     const targetNote = this.applyInstrumentOctave(instrument, note);
 
@@ -1627,7 +1683,7 @@ class KlaSynthAudioEngine {
       void this.ensureStarted();
     }
     this.loadInstrument(instrument);
-    const now = Tone.immediate() + 0.008;
+    const now = Tone.immediate() + 0.018;
     const cfg = getInstrumentById(instrument);
     const targetNotes = notes.map((n) => this.applyInstrumentOctave(instrument, n));
 
@@ -1784,10 +1840,10 @@ class KlaSynthAudioEngine {
   public triggerDrum(pad: DrumPadId, time?: number): void {
     if (!this.graphReady) this.initMasterGraph();
     this.loadInstrument('drums');
-    const t = time ?? Tone.now();
 
     if (this.sampleStatus.drums === 'ready' && this.drumPlayers?.loaded && this.drumPlayers.has(pad)) {
       try {
+        const t = this.safeVoiceTime(`drum-sample-${pad}`, time, 0.012);
         this.drumPlayers.player(pad).start(t);
         return;
       } catch {
@@ -1795,72 +1851,89 @@ class KlaSynthAudioEngine {
       }
     }
 
-    switch (pad) {
-      case 'kick':
-        this.fbKick?.triggerAttackRelease('C1', '8n', t);
-        break;
-      case 'snare':
-        this.fbSnare?.triggerAttackRelease('16n', t);
-        break;
-      case 'hihat':
-        this.fbHat?.triggerAttackRelease('C6', '32n', t);
-        break;
-      case 'openhat':
-        this.fbHat?.triggerAttackRelease('C6', '8n', t);
-        break;
-      case 'clap':
-        this.fbClap?.triggerAttackRelease('16n', t);
-        break;
-      case 'tomLow':
-        this.fbTom?.triggerAttackRelease('G2', '8n', t);
-        break;
-      case 'tomMid':
-        this.fbTom?.triggerAttackRelease('C3', '8n', t);
-        break;
-      case 'perc':
-        this.fbTom?.triggerAttackRelease('G3', '16n', t);
-        break;
+    try {
+      switch (pad) {
+        case 'kick':
+          this.fbKick?.triggerAttackRelease('C1', '8n', this.safeVoiceTime('fbKick', time, 0.014));
+          break;
+        case 'snare':
+          this.fbSnare?.triggerAttackRelease('16n', this.safeVoiceTime('fbSnare', time, 0.014));
+          break;
+        case 'hihat':
+          this.fbHat?.triggerAttackRelease('C6', '32n', this.safeVoiceTime('fbHat', time, 0.012));
+          break;
+        case 'openhat':
+          this.fbHat?.triggerAttackRelease('C6', '8n', this.safeVoiceTime('fbHat', time, 0.012));
+          break;
+        case 'clap':
+          this.fbClap?.triggerAttackRelease('16n', this.safeVoiceTime('fbClap', time, 0.014));
+          break;
+        case 'tomLow':
+          this.fbTom?.triggerAttackRelease('G2', '8n', this.safeVoiceTime('fbTom', time, 0.014));
+          break;
+        case 'tomMid':
+          this.fbTom?.triggerAttackRelease('C3', '8n', this.safeVoiceTime('fbTom', time, 0.014));
+          break;
+        case 'perc':
+          this.fbTom?.triggerAttackRelease('G3', '16n', this.safeVoiceTime('fbTom', time, 0.014));
+          break;
+      }
+    } catch {
+      // Ignore transient WebAudio scheduling conflict
     }
   }
 
   public triggerTechno(pad: TechnoPadId, time?: number): void {
     if (!this.graphReady) this.initMasterGraph();
-    const t = time ?? Tone.now();
 
-    switch (pad) {
-      case 'kick909':
-        this.techKick909?.triggerAttackRelease('C1', '8n', t, 0.98);
-        this.techKickClick?.triggerAttackRelease('32n', t, 0.55);
-        break;
-      case 'hardkick':
-        this.techHardKick?.triggerAttackRelease('A#0', '8n', t, 1);
-        this.techKickClick?.triggerAttackRelease('32n', t, 0.8);
-        break;
-      case 'subbass':
-        this.techSubBass?.triggerAttackRelease('G0', '4n', t, 0.95);
-        break;
-      case 'rumble':
-        this.techRumble?.triggerAttackRelease('8n', t, 0.85);
-        break;
-      case 'clap909':
-        this.techClap909?.triggerAttackRelease('16n', t, 0.9);
-        break;
-      case 'hatoff':
-        this.techHatOff?.triggerAttackRelease('C6', '8n', t, 0.72);
-        break;
-      case 'ride909':
-        this.techRide909?.triggerAttackRelease('G5', '8n', t, 0.65);
-        break;
-      case 'acidzap':
-        this.techAcidZap?.triggerAttackRelease('E2', '16n', t, 0.9);
-        break;
+    try {
+      switch (pad) {
+        case 'kick909': {
+          const tKick = this.safeVoiceTime('techKick909', time, 0.014);
+          this.techKick909?.triggerAttackRelease('C1', '8n', tKick, 0.92);
+          const tClick = this.safeVoiceTime('techKickClick', tKick, 0.012);
+          this.techKickClick?.triggerAttackRelease('32n', tClick, 0.48);
+          break;
+        }
+        case 'hardkick': {
+          const tHard = this.safeVoiceTime('techHardKick', time, 0.014);
+          this.techHardKick?.triggerAttackRelease('A#0', '8n', tHard, 0.94);
+          const tClick = this.safeVoiceTime('techKickClick', tHard, 0.012);
+          this.techKickClick?.triggerAttackRelease('32n', tClick, 0.65);
+          break;
+        }
+        case 'subbass':
+          this.techSubBass?.triggerAttackRelease('G0', '4n', this.safeVoiceTime('techSubBass', time, 0.016), 0.9);
+          break;
+        case 'rumble':
+          this.techRumble?.triggerAttackRelease('8n', this.safeVoiceTime('techRumble', time, 0.016), 0.8);
+          break;
+        case 'clap909':
+          this.techClap909?.triggerAttackRelease('16n', this.safeVoiceTime('techClap909', time, 0.014), 0.86);
+          break;
+        case 'hatoff':
+          this.techHatOff?.triggerAttackRelease('C6', '8n', this.safeVoiceTime('techHatOff', time, 0.012), 0.68);
+          break;
+        case 'ride909':
+          this.techRide909?.triggerAttackRelease('G5', '8n', this.safeVoiceTime('techRide909', time, 0.012), 0.62);
+          break;
+        case 'acidzap':
+          this.techAcidZap?.triggerAttackRelease('E2', '16n', this.safeVoiceTime('techAcidZap', time, 0.014), 0.85);
+          break;
+      }
+    } catch {
+      // Ignore transient WebAudio scheduling conflict
     }
   }
 
   public triggerMetronome(isDownbeat: boolean, time?: number): void {
     if (!this.metroSynth || this.isCapturingWav) return;
-    const t = time ?? Tone.now();
-    this.metroSynth.triggerAttackRelease(isDownbeat ? 'G5' : 'C5', '32n', t, isDownbeat ? 0.6 : 0.28);
+    try {
+      const t = this.safeVoiceTime('metroSynth', time, 0.012);
+      this.metroSynth.triggerAttackRelease(isDownbeat ? 'G5' : 'C5', '32n', t, isDownbeat ? 0.56 : 0.26);
+    } catch {
+      // Ignore transient metronome scheduling conflict
+    }
   }
 
   public setBpm(bpm: number): void {

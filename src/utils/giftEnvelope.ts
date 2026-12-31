@@ -9,7 +9,7 @@ export interface GiftEnvelopeConfig {
   occasion: string;
   title: string;
   message: string;
-  /** Public base URL where the envelope itself is hosted (auto-converted from ais-dev- to ais-pre-) */
+  /** Public base URL where the published app is hosted */
   envelopeHostUrl?: string;
   phoneUrl: string;
   pcUrl: string;
@@ -95,7 +95,7 @@ export function getGiftMelodyPreset(id: GiftMelodyId): GiftMelodyPreset {
   return GIFT_MELODY_PRESETS.find((m) => m.id === id) ?? GIFT_MELODY_PRESETS[0];
 }
 
-export const GIFT_DRAFT_STORAGE_KEY = 'klasynth_gift_draft_v4';
+export const GIFT_DRAFT_STORAGE_KEY = 'klasynth_gift_draft_v5';
 export const GIFT_QUERY_PARAM = 'cadeau';
 export const GIFT_HASH_PREFIX = '#cadeau=';
 
@@ -115,26 +115,22 @@ interface CompactGiftPayload {
 const VALID_THEMES: GiftEnvelopeTheme[] = ['bordeaux', 'midnight', 'linen', 'emerald'];
 const VALID_MELODIES: GiftMelodyId[] = ['musicbox', 'birthday', 'serenade'];
 
-/** Convert private AI Studio dev preview host (ais-dev-...) to the public shared host (ais-pre-...) */
-export function toShareableAppUrl(rawUrl: string): string {
-  const clean = rawUrl.trim().replace(/\/$/, '');
-  if (!clean) return clean;
+/** True when a URL is an internal AI Studio editor/preview host (not directly openable by external visitors) */
+export function isAiStudioPreviewUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
   try {
-    const parsed = new URL(clean);
-    if (parsed.hostname.startsWith('ais-dev-')) {
-      parsed.hostname = parsed.hostname.replace(/^ais-dev-/, 'ais-pre-');
-    }
-    parsed.search = '';
-    parsed.hash = '';
-    return parsed.toString().replace(/\/$/, '');
+    const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const host = new URL(withProto).hostname.toLowerCase();
+    return host.startsWith('ais-dev-') || host.startsWith('ais-pre-');
   } catch {
-    return clean;
+    return false;
   }
 }
 
 export function isPrivateDevPreviewHost(): boolean {
   if (typeof window === 'undefined') return false;
-  return window.location.hostname.startsWith('ais-dev-');
+  return isAiStudioPreviewUrl(window.location.href);
 }
 
 export function getCleanCurrentAppUrl(): string {
@@ -143,9 +139,9 @@ export function getCleanCurrentAppUrl(): string {
     const url = new URL(window.location.href);
     url.search = '';
     url.hash = '';
-    return toShareableAppUrl(url.toString());
+    return url.toString().replace(/\/$/, '');
   } catch {
-    return toShareableAppUrl(window.location.origin);
+    return window.location.origin;
   }
 }
 
@@ -164,8 +160,20 @@ export function sanitizeExternalUrl(raw: string, fallback: string): string {
   }
 }
 
+export function stripQueryAndHash(raw: string): string {
+  try {
+    const withProto = /^https?:\/\//i.test(raw.trim()) ? raw.trim() : `https://${raw.trim()}`;
+    const parsed = new URL(withProto);
+    parsed.search = '';
+    parsed.hash = '';
+    return parsed.toString().replace(/\/$/, '');
+  } catch {
+    return raw.trim().replace(/\/$/, '');
+  }
+}
+
 export function createDefaultGiftConfig(baseUrl?: string): GiftEnvelopeConfig {
-  const cleanUrl = baseUrl ? toShareableAppUrl(baseUrl) : getCleanCurrentAppUrl();
+  const cleanUrl = baseUrl ? stripQueryAndHash(baseUrl) : getCleanCurrentAppUrl();
   return {
     to: 'Futur artiste',
     from: '',
@@ -182,12 +190,21 @@ export function createDefaultGiftConfig(baseUrl?: string): GiftEnvelopeConfig {
 }
 
 export function loadSavedGiftDraft(): GiftEnvelopeConfig {
-  const fallback = createDefaultGiftConfig();
+  const currentUrl = getCleanCurrentAppUrl();
+  const fallback = createDefaultGiftConfig(currentUrl);
   if (typeof window === 'undefined') return fallback;
   try {
     const raw = localStorage.getItem(GIFT_DRAFT_STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<GiftEnvelopeConfig>;
+    // If user is now visiting from their real published domain, upgrade any old saved preview URL automatically
+    const preferUrl = (saved?: string): string => {
+      if (typeof saved !== 'string' || !saved.trim()) return currentUrl;
+      if (isAiStudioPreviewUrl(saved) && !isAiStudioPreviewUrl(currentUrl)) {
+        return currentUrl;
+      }
+      return saved.trim();
+    };
     return {
       to: typeof parsed.to === 'string' && parsed.to.trim() ? parsed.to : fallback.to,
       from: typeof parsed.from === 'string' ? parsed.from : fallback.from,
@@ -200,18 +217,9 @@ export function loadSavedGiftDraft(): GiftEnvelopeConfig {
         typeof parsed.message === 'string' && parsed.message.trim()
           ? parsed.message
           : fallback.message,
-      envelopeHostUrl:
-        typeof parsed.envelopeHostUrl === 'string' && parsed.envelopeHostUrl.trim()
-          ? toShareableAppUrl(parsed.envelopeHostUrl)
-          : fallback.envelopeHostUrl,
-      phoneUrl:
-        typeof parsed.phoneUrl === 'string' && parsed.phoneUrl.trim()
-          ? toShareableAppUrl(parsed.phoneUrl)
-          : fallback.phoneUrl,
-      pcUrl:
-        typeof parsed.pcUrl === 'string' && parsed.pcUrl.trim()
-          ? toShareableAppUrl(parsed.pcUrl)
-          : fallback.pcUrl,
+      envelopeHostUrl: preferUrl(parsed.envelopeHostUrl),
+      phoneUrl: preferUrl(parsed.phoneUrl),
+      pcUrl: preferUrl(parsed.pcUrl),
       theme: VALID_THEMES.includes(parsed.theme as GiftEnvelopeTheme)
         ? (parsed.theme as GiftEnvelopeTheme)
         : fallback.theme,
@@ -256,19 +264,24 @@ function base64UrlToUtf8(b64: string): string | null {
   }
 }
 
+/** Pick the best public base host for the gift link (preferring any non-preview URL entered by the user) */
+export function resolveGiftHostBaseUrl(config: GiftEnvelopeConfig, explicitBaseUrl?: string): string {
+  const currentUrl = getCleanCurrentAppUrl();
+  const candidates = [explicitBaseUrl, config.envelopeHostUrl, config.phoneUrl, config.pcUrl, currentUrl]
+    .filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+    .map((u) => stripQueryAndHash(sanitizeExternalUrl(u, currentUrl)));
+
+  const firstPublic = candidates.find((u) => !isAiStudioPreviewUrl(u));
+  return (firstPublic || candidates[0] || currentUrl).replace(/\/$/, '');
+}
+
 export function encodeGiftEnvelopeToUrl(config: GiftEnvelopeConfig, baseUrl?: string): string {
-  const fallbackHost = getCleanCurrentAppUrl();
-  const hostCandidate = baseUrl || config.envelopeHostUrl || fallbackHost;
-  const originUrl = toShareableAppUrl(sanitizeExternalUrl(hostCandidate, fallbackHost)).replace(
-    /\/$/,
-    ''
-  );
+  const originUrl = resolveGiftHostBaseUrl(config, baseUrl);
   const defaults = createDefaultGiftConfig(originUrl);
 
   const cleanPhone = sanitizeExternalUrl(config.phoneUrl, originUrl).replace(/\/$/, '');
   const cleanPc = sanitizeExternalUrl(config.pcUrl, originUrl).replace(/\/$/, '');
 
-  // Only include non-default fields so the generated SMS link stays ultra-short & clean!
   const payload: CompactGiftPayload = { v: 2 };
   const trimTo = config.to.trim().slice(0, 60);
   const trimFrom = config.from.trim().slice(0, 60);
@@ -283,8 +296,12 @@ export function encodeGiftEnvelopeToUrl(config: GiftEnvelopeConfig, baseUrl?: st
   if (trimMessage && trimMessage !== defaults.message) payload.m = trimMessage;
   if (config.theme !== defaults.theme) payload.th = config.theme;
   if (config.melody !== defaults.melody) payload.ml = config.melody;
-  if (cleanPhone && cleanPhone !== originUrl) payload.p = cleanPhone.slice(0, 300);
-  if (cleanPc && cleanPc !== originUrl) payload.c = cleanPc.slice(0, 300);
+  if (cleanPhone && cleanPhone !== originUrl && !isAiStudioPreviewUrl(cleanPhone)) {
+    payload.p = cleanPhone.slice(0, 300);
+  }
+  if (cleanPc && cleanPc !== originUrl && !isAiStudioPreviewUrl(cleanPc)) {
+    payload.c = cleanPc.slice(0, 300);
+  }
 
   const hasCustomFields = Object.keys(payload).length > 1;
   if (!hasCustomFields) {
@@ -302,6 +319,9 @@ export function decodeGiftEnvelopeFromLocation(): GiftEnvelopeConfig | null {
     let token = url.searchParams.get(GIFT_QUERY_PARAM);
     if (!token && url.hash.startsWith(GIFT_HASH_PREFIX)) {
       token = url.hash.slice(GIFT_HASH_PREFIX.length);
+    }
+    if (!token && /\/cadeau\/?$/i.test(url.pathname)) {
+      token = '1';
     }
     if (!token) return null;
 
@@ -362,6 +382,9 @@ export function clearGiftParamFromUrl(): void {
     if (url.hash.startsWith(GIFT_HASH_PREFIX)) {
       url.hash = '';
     }
+    if (/\/cadeau\/?$/i.test(url.pathname)) {
+      url.pathname = url.pathname.replace(/\/cadeau\/?$/i, '/');
+    }
     const clean = url.pathname + (url.search ? url.search : '') + (url.hash ? url.hash : '');
     window.history.replaceState(null, '', clean || '/');
   } catch {
@@ -372,8 +395,8 @@ export function clearGiftParamFromUrl(): void {
 export function isSameAppOriginUrl(targetUrl: string): boolean {
   if (typeof window === 'undefined') return true;
   try {
-    const a = new URL(toShareableAppUrl(targetUrl));
-    const b = new URL(toShareableAppUrl(window.location.href));
+    const a = new URL(stripQueryAndHash(targetUrl));
+    const b = new URL(stripQueryAndHash(window.location.href));
     return a.origin === b.origin && a.pathname.replace(/\/$/, '') === b.pathname.replace(/\/$/, '');
   } catch {
     return false;

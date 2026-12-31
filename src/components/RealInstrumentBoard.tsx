@@ -1,6 +1,12 @@
 import React, { useMemo } from 'react';
 import { Guitar, X } from 'lucide-react';
-import { getContrastText } from '../data/musicTheory';
+import {
+  formatChordSymbol,
+  formatNoteLabel,
+  getContrastText,
+  noteToEnglishClass,
+} from '../data/musicTheory';
+import { NoteNotation } from '../types/music';
 import {
   findKalimbaTineForNote,
   FRETBOARD_SPECS,
@@ -24,6 +30,7 @@ interface RealInstrumentBoardProps {
   activeChordSymbol: string | null;
   activeColor: string;
   isPlaying: boolean;
+  noteNotation?: NoteNotation;
   onPlayDirectNote: (noteName: string, cueLabel: string) => void;
   onClose: () => void;
 }
@@ -62,6 +69,7 @@ interface FretboardCanvasProps {
   activeChordSymbol: string | null;
   activeColor: string;
   contrastText: '#17212E' | '#FFFFFF';
+  noteNotation: NoteNotation;
   onPlayDirectNote: (noteName: string, cueLabel: string) => void;
 }
 
@@ -71,6 +79,7 @@ const FretboardCanvas: React.FC<FretboardCanvasProps> = ({
   activeChordSymbol,
   activeColor,
   contrastText,
+  noteNotation,
   onPlayDirectNote,
 }) => {
   const resolved = useMemo(
@@ -212,7 +221,7 @@ const FretboardCanvas: React.FC<FretboardCanvasProps> = ({
                         {/* Hover target preview */}
                         {!hit && (
                           <span className="relative z-10 opacity-0 group-hover:opacity-100 transition-opacity px-1 py-0.5 rounded bg-white/90 text-[#17212E] text-[8px] font-bold leading-none shadow-xs">
-                            {cellFrench}
+                            {noteNotation === 'en' ? noteToEnglishClass(cellNote) : cellFrench}
                           </span>
                         )}
 
@@ -226,7 +235,11 @@ const FretboardCanvas: React.FC<FretboardCanvasProps> = ({
                             }}
                             className="relative z-10 min-w-[20px] h-[17px] [@media(max-height:540px)]:h-[14px] px-1 rounded-full border border-white/80 flex items-center justify-center text-[9px] [@media(max-height:540px)]:text-[8px] font-extrabold leading-none transition-transform scale-105"
                           >
-                            {fret === 0 ? 'O' : hit.frenchNote}
+                            {fret === 0
+                              ? 'O'
+                              : noteNotation === 'en'
+                                ? noteToEnglishClass(cellNote)
+                                : hit.frenchNote}
                           </span>
                         )}
                       </button>
@@ -246,6 +259,7 @@ interface KalimbaCanvasProps {
   activeNotes: string[];
   activeColor: string;
   contrastText: '#17212E' | '#FFFFFF';
+  noteNotation: NoteNotation;
   onPlayDirectNote: (noteName: string, cueLabel: string) => void;
 }
 
@@ -253,6 +267,7 @@ const KalimbaCanvas: React.FC<KalimbaCanvasProps> = ({
   activeNotes,
   activeColor,
   contrastText,
+  noteNotation,
   onPlayDirectNote,
 }) => {
   const activeTineIndices = useMemo(() => {
@@ -316,7 +331,7 @@ const KalimbaCanvas: React.FC<KalimbaCanvasProps> = ({
                   {tine.tineLabel}
                 </span>
                 <span className="text-[8px] [@media(max-height:540px)]:hidden font-semibold opacity-80 leading-tight mt-0.5">
-                  {tine.frenchNote}
+                  {noteNotation === 'en' ? noteToEnglishClass(tine.noteName) : tine.frenchNote}
                 </span>
               </button>
             );
@@ -326,7 +341,7 @@ const KalimbaCanvas: React.FC<KalimbaCanvasProps> = ({
         {/* Left / Center / Right thumb orientation guide */}
         <div className="relative z-10 mt-1 flex items-center justify-between text-[9px] font-semibold text-[#FDE68A]/85 px-1">
           <span>← Pouce gauche (G)</span>
-          <span>Centre : 1 = Do4</span>
+          <span>{noteNotation === 'en' ? 'Centre : 1 = C4 (Do4)' : 'Centre : 1 = Do4 (C4)'}</span>
           <span>Pouce droit (D) →</span>
         </div>
       </div>
@@ -338,6 +353,7 @@ interface PianoCanvasProps {
   activeNotes: string[];
   activeColor: string;
   contrastText: '#17212E' | '#FFFFFF';
+  noteNotation: NoteNotation;
   onPlayDirectNote: (noteName: string, cueLabel: string) => void;
 }
 
@@ -345,6 +361,7 @@ const PianoCanvas: React.FC<PianoCanvasProps> = ({
   activeNotes,
   activeColor,
   contrastText,
+  noteNotation,
   onPlayDirectNote,
 }) => {
   const activeMidis = useMemo(() => {
@@ -365,14 +382,25 @@ const PianoCanvas: React.FC<PianoCanvasProps> = ({
             const isActive = activeMidis.has(midi);
             const noteName = midiToNoteName(midi);
             const isC = midi % 12 === 0;
-            const french = isC ? midiToFrenchWithOctave(midi) : midiToFrenchNote(midi);
+            const keyLabel =
+              noteNotation === 'en'
+                ? isC
+                  ? noteName
+                  : noteToEnglishClass(noteName)
+                : isC
+                  ? midiToFrenchWithOctave(midi)
+                  : midiToFrenchNote(midi);
             return (
               <button
                 key={midi}
                 type="button"
                 onPointerDown={(e) => {
                   e.preventDefault();
-                  onPlayDirectNote(noteName, `Piano · ${midiToFrenchWithOctave(midi)}`);
+                  const cueLabel =
+                    noteNotation === 'en'
+                      ? `Piano · ${noteName}`
+                      : `Piano · ${midiToFrenchWithOctave(midi)}`;
+                  onPlayDirectNote(noteName, cueLabel);
                 }}
                 title={`Touche blanche ${midiToFrenchWithOctave(midi)} (${noteName})`}
                 style={
@@ -389,7 +417,7 @@ const PianoCanvas: React.FC<PianoCanvasProps> = ({
                     isC ? 'font-extrabold' : 'font-semibold'
                   }`}
                 >
-                  {french}
+                  {keyLabel}
                 </span>
               </button>
             );
@@ -400,7 +428,8 @@ const PianoCanvas: React.FC<PianoCanvasProps> = ({
         {PIANO_BLACK_KEYS.map(({ midi, leftPct }) => {
           const isActive = activeMidis.has(midi);
           const noteName = midiToNoteName(midi);
-          const french = midiToFrenchNote(midi);
+          const keyLabel =
+            noteNotation === 'en' ? noteToEnglishClass(noteName) : midiToFrenchNote(midi);
           return (
             <button
               key={midi}
@@ -408,7 +437,11 @@ const PianoCanvas: React.FC<PianoCanvasProps> = ({
               onPointerDown={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                onPlayDirectNote(noteName, `Piano · ${midiToFrenchWithOctave(midi)}`);
+                const cueLabel =
+                  noteNotation === 'en'
+                    ? `Piano · ${noteName}`
+                    : `Piano · ${midiToFrenchWithOctave(midi)}`;
+                onPlayDirectNote(noteName, cueLabel);
               }}
               title={`Touche noire ${midiToFrenchWithOctave(midi)} (${noteName})`}
               style={{
@@ -422,7 +455,7 @@ const PianoCanvas: React.FC<PianoCanvasProps> = ({
               }`}
             >
               <span className="text-[7px] leading-none font-bold hidden sm:inline">
-                {french}
+                {keyLabel}
               </span>
             </button>
           );
@@ -439,6 +472,7 @@ export const RealInstrumentBoard: React.FC<RealInstrumentBoardProps> = ({
   activeChordSymbol,
   activeColor,
   isPlaying,
+  noteNotation = 'fr',
   onPlayDirectNote,
   onClose,
 }) => {
@@ -451,9 +485,12 @@ export const RealInstrumentBoard: React.FC<RealInstrumentBoardProps> = ({
         ? 'Lecture en cours · les repères suivent votre boucle'
         : 'Jouez une touche ou cliquez sur le manche / clavier ci-dessous';
     }
+    const formattedChord = activeChordSymbol
+      ? formatChordSymbol(activeChordSymbol, noteNotation, false)
+      : null;
     if (view === 'guitar' || view === 'ukulele' || view === 'bass') {
       const res = resolveFretboardPositions(view, activeNotes, activeChordSymbol);
-      const chordPrefix = activeChordSymbol ? `${activeChordSymbol} · ` : '';
+      const chordPrefix = formattedChord ? `${formattedChord} · ` : '';
       if (res.shapeCode) {
         return `${chordPrefix}position ${res.shapeCode.split('').join('-')}`;
       }
@@ -472,18 +509,18 @@ export const RealInstrumentBoard: React.FC<RealInstrumentBoardProps> = ({
             .map((f) => `Lame ${f!.tine.tineLabel} (${f!.tine.side})`)
         )
       );
-      return `${activeChordSymbol ? `${activeChordSymbol} · ` : ''}${tines.slice(0, 4).join(' · ')}`;
+      return `${formattedChord ? `${formattedChord} · ` : ''}${tines.slice(0, 4).join(' · ')}`;
     }
     const pianoNotes = Array.from(
       new Set(
         activeNotes
           .map((n) => noteNameToMidi(n))
           .filter((m): m is number => m !== null)
-          .map((m) => midiToFrenchWithOctave(normalizeMidiToPianoRange(m)))
+          .map((m) => formatNoteLabel(midiToNoteName(normalizeMidiToPianoRange(m)), noteNotation, true))
       )
     );
-    return `${activeChordSymbol ? `${activeChordSymbol} · ` : ''}${pianoNotes.slice(0, 5).join(' + ')}`;
-  }, [activeChordSymbol, activeNotes, isPlaying, view]);
+    return `${formattedChord ? `${formattedChord} · ` : ''}${pianoNotes.slice(0, 5).join(' + ')}`;
+  }, [activeChordSymbol, activeNotes, isPlaying, noteNotation, view]);
 
   return (
     <section
@@ -556,6 +593,7 @@ export const RealInstrumentBoard: React.FC<RealInstrumentBoardProps> = ({
           activeChordSymbol={activeChordSymbol}
           activeColor={activeColor}
           contrastText={contrastText}
+          noteNotation={noteNotation}
           onPlayDirectNote={onPlayDirectNote}
         />
       ) : view === 'kalimba' ? (
@@ -563,6 +601,7 @@ export const RealInstrumentBoard: React.FC<RealInstrumentBoardProps> = ({
           activeNotes={activeNotes}
           activeColor={activeColor}
           contrastText={contrastText}
+          noteNotation={noteNotation}
           onPlayDirectNote={onPlayDirectNote}
         />
       ) : (
@@ -570,6 +609,7 @@ export const RealInstrumentBoard: React.FC<RealInstrumentBoardProps> = ({
           activeNotes={activeNotes}
           activeColor={activeColor}
           contrastText={contrastText}
+          noteNotation={noteNotation}
           onPlayDirectNote={onPlayDirectNote}
         />
       )}

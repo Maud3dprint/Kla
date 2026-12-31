@@ -9,7 +9,10 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
-const IS_PROD = process.env.NODE_ENV === 'production';
+const DIST_INDEX_PATH = path.resolve(__dirname, 'dist', 'index.html');
+const IS_PROD =
+  process.env.NODE_ENV === 'production' ||
+  (process.env.npm_lifecycle_event === 'start' && fs.existsSync(DIST_INDEX_PATH));
 
 const KLASYNTH_SYSTEM_INSTRUCTION = `Tu es l'Assistant Musical intégré de **KlaSynth**, un studio musical & looper 16 pas en français (accessible sur ordinateur, clavier Bluetooth et téléphone, en Mode Studio/Jouer, Mode Jeu/Découverte 36 niveaux, et Mode MIDI).
 
@@ -40,6 +43,7 @@ CONNAISSANCE COMPLÈTE DE KLASYNTH (100% DES TOUCHES ET FONCTIONNALITÉS) :
   - QWERTY : Z (plus grave) / X (plus aigu)
 - **Arpégiateur / Variation** : touche **V** (cycle Normal → Arpège ↑ → Arpège ↕ → Rythme).
   - **ASTUCE CLÉ** : quand l'arpégiateur est actif, un appui court sur un accord ne joue qu'une note ; il faut **MAINTENIR la touche d'accord enfoncée** (1 à 3 secondes) pour entendre l'arpège entier !
+  - **Arpège en Mode Pas à pas (Shift + Entrée)** : l'arpégiateur fonctionne aussi en Mode Pas à pas sans lancer la lecture ! Activez Pas à pas + Arpège (V), choisissez la durée (¼t, ½t ou 1t), puis **maintenez** la touche d'accord pour poser l'arpège case par case (ou faites des petits appuis successifs pour poser chaque note de l'arpège à votre rythme).
 
 2. LECTURE, ENREGISTREMENT & BOUCLE 16 TEMPS :
 - **Lecture / Pause** : touche **Espace** (ou bouton Lecture).
@@ -105,9 +109,12 @@ CONNAISSANCE COMPLÈTE DE KLASYNTH (100% DES TOUCHES ET FONCTIONNALITÉS) :
 10. MODE JEU / FORMATION PAS À PAS (36 NIVEAUX / 12 CHAPITRES) :
 - **Ouvrir / Quitter le Mode Jeu** : **Shift + J** (ou bouton « Mode Jeu »).
 - Chaque niveau a un pop-up d'explication calme, une démonstration lente avec bulles sur les nouvelles touches, puis pratique libre avec validation manuelle (**Shift + N** ou bouton « Niveau suivant »).
+- **Mode Pas à pas sur Batterie, Techno Boum-Boum & Basses** : la barre de durée (**¼t · ½t · 1t · 2t · 4t** + **Silence**) est disponible sur TOUS les instruments, y compris la batterie, la techno et les basses, tout en gardant les pistes (Grosse caisse, Caisse claire, Charleston, Clap) et le bouton « 4× Boum » visibles.
+- **Cours du Professeur (Apprendre à composer sa musique)** : disponible à la fin des 36 niveaux du Mode Découverte (et via le bouton doré **Cours du Professeur** en haut ou en bas de la Carte). 7 ateliers interactifs avec exemples sonores en direct : méthode des 4 couches, rythmes et styles (Pop, Électro, Hip-Hop, Reggaeton, Trap, Cinéma), accords et émotions, mélodie, structure d'un morceau, ce qui se fait ou non, et comment trouver sa touche personnelle.
 - **Manuel d'aide complet** : touche **=** (ou bouton Aide).
 - **Enveloppe cadeau numérique (bouton Cadeau en haut à droite)** : permet de personnaliser une enveloppe numérique animée avec cachet de cire, petit mot, et les deux adresses (Téléphone et Ordinateur avec QR codes), puis de copier le message prêt à envoyer par SMS ou WhatsApp.
 - **Changer affichage AZERTY / QWERTY** : touche **\`** (ou bouton AZERTY/QWERTY).
+- **Changer le nom des notes Français (Do Ré Mi / La min) ↔ Anglais (C D E / Am Em)** : bouton **Do·Ré / C·D·E** juste à côté du bouton AZERTY/QWERTY (en haut du Studio et du Mode Découverte). Correspondance : **Do = C · Ré = D · Mi = E · Fa = F · Sol = G · La = A · Si = B** (et mineur = **m**, ex. La mineur = **Am**, Mi mineur = **Em**). Tous les accords, les notes de mélodie, les cases du séquenceur, le Piano-Roll et le Manche basculent instantanément !
 - **Problème de son** : vérifier qu'une piste n'est pas en Muet (touche **M** ou Mixeur **0**), cliquer sur **Réactiver son** dans le Mode Jeu ou **Son / Sortie audio** dans les réglages (mode Compatibilité Média sur PC si besoin).`;
 
 interface CoachHistoryItem {
@@ -147,6 +154,47 @@ function getGeminiClient(): GoogleGenAI | null {
   return cachedAi;
 }
 
+async function callCoachModel(
+  ai: GoogleGenAI,
+  model: 'gemini-helium' | 'gemini-3.5-flash-lite',
+  promptInput: string,
+  timeoutMs: number
+): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const interaction = await ai.interactions.create(
+      {
+        model,
+        input: promptInput,
+        system_instruction: KLASYNTH_SYSTEM_INSTRUCTION,
+        generation_config: {
+          thinking_level: 'minimal',
+        },
+        store: false,
+      },
+      { signal: controller.signal }
+    );
+    return interaction.output_text?.trim() ?? '';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function isNonRetryableApiError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  const status =
+    typeof (err as { status?: unknown })?.status === 'number'
+      ? ((err as { status: number }).status as number)
+      : 0;
+  return (
+    status === 403 ||
+    (status === 400 && /API_KEY/i.test(msg)) ||
+    status === 429 ||
+    /RESOURCE_EXHAUSTED|quota/i.test(msg)
+  );
+}
+
 const RATE_WINDOW_MS = 5 * 60 * 1000;
 const RATE_MAX_REQUESTS = 15;
 const rateBuckets = new Map<string, number[]>();
@@ -176,10 +224,12 @@ async function startServer() {
   app.use(express.json({ limit: '256kb' }));
 
   app.get('/api/health', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.json({ ok: true, coachConfigured: Boolean(getGeminiClient()) });
   });
 
   app.post('/api/coach', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     try {
       const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
       if (isRateLimited(clientIp)) {
@@ -278,17 +328,20 @@ async function startServer() {
         .filter(Boolean)
         .join('\n');
 
-      const interaction = await ai.interactions.create({
-        model: 'gemini-helium',
-        input: promptInput,
-        system_instruction: KLASYNTH_SYSTEM_INSTRUCTION,
-        generation_config: {
-          thinking_level: 'low',
-        },
-        store: false,
-      });
+      let reply = '';
+      try {
+        reply = await callCoachModel(ai, 'gemini-3.5-flash-lite', promptInput, 12000);
+      } catch (primaryErr: unknown) {
+        if (isNonRetryableApiError(primaryErr)) {
+          throw primaryErr;
+        }
+        console.warn(
+          '[KlaSynth Coach] gemini-3.5-flash-lite indisponible, bascule sur gemini-helium:',
+          primaryErr instanceof Error ? primaryErr.message : String(primaryErr)
+        );
+        reply = await callCoachModel(ai, 'gemini-helium', promptInput, 15000);
+      }
 
-      const reply = interaction.output_text?.trim();
       if (!reply) {
         res.status(502).json({
           error: 'L’assistant n’a pas pu formuler de réponse. Réessayez dans un instant.',
@@ -304,7 +357,7 @@ async function startServer() {
           ? ((err as { status: number }).status as number)
           : 500;
 
-      if (status === 403 || status === 400 && /API_KEY/i.test(msg)) {
+      if (status === 403 || (status === 400 && /API_KEY/i.test(msg))) {
         res.status(status).json({
           error:
             'Clé API Gemini invalide ou manquante : vérifiez votre clé dans Settings > Secrets.',
@@ -319,8 +372,9 @@ async function startServer() {
         return;
       }
       console.error('[KlaSynth Coach API Error]', msg);
-      res.status(500).json({
-        error: 'Impossible de joindre l’assistant IA pour le moment. Réessayez dans quelques secondes.',
+      res.status(502).json({
+        error:
+          'L’assistant IA met un peu plus de temps que prévu à répondre. Cliquez sur « Réessayer » dans quelques secondes.',
       });
     }
   });

@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Loader2,
   MessageCircleQuestion,
+  RotateCcw,
   Send,
   Sparkles,
   Trash2,
@@ -34,6 +35,7 @@ interface ChatMessage {
   role: 'user' | 'assistant';
   text: string;
   isError?: boolean;
+  retryPrompt?: string;
 }
 
 interface AiCoachDrawerProps {
@@ -117,28 +119,38 @@ export const AiCoachDrawer: React.FC<AiCoachDrawerProps> = ({
     return () => window.removeEventListener('keydown', onKey, true);
   }, [open, onOpenChange]);
 
-  const sendQuestion = async (rawText: string) => {
+  const sendQuestion = async (rawText: string, isRetry = false) => {
     const text = rawText.trim();
     if (!text || loading) return;
 
-    const userMsg: ChatMessage = {
-      id: `u-${Date.now()}`,
-      role: 'user',
-      text,
-    };
     const nextHistory = messages
       .filter((m) => m.id !== 'welcome' && !m.isError)
       .slice(-8)
       .map((m) => ({ role: m.role, text: m.text }));
 
-    setMessages((prev) => [...prev, userMsg]);
-    setInput('');
+    if (isRetry) {
+      setMessages((prev) => prev.filter((m) => !m.isError));
+    } else {
+      const userMsg: ChatMessage = {
+        id: `u-${Date.now()}`,
+        role: 'user',
+        text,
+      };
+      setMessages((prev) => [...prev, userMsg]);
+      setInput('');
+    }
     setLoading(true);
+
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 30000);
 
     try {
       const resp = await fetch('/api/coach', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        credentials: 'same-origin',
+        signal: controller.signal,
         body: JSON.stringify({
           message: text,
           history: nextHistory,
@@ -151,15 +163,21 @@ export const AiCoachDrawer: React.FC<AiCoachDrawerProps> = ({
       };
 
       if (!resp.ok || !data.reply) {
+        const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+        const fallbackMsg = isOffline
+          ? 'Votre appareil semble actuellement hors ligne. Reconnectez-vous puis cliquez sur Réessayer.'
+          : resp.status === 404 || resp.status === 405
+            ? 'L’assistant IA nécessite le serveur de l’application (ouvrez KlaSynth depuis le lien principal de l’appli, pas un fichier local).'
+            : 'Le serveur d’aide a mis trop de temps ou n’a pas pu répondre. Cliquez sur « Réessayer » dans un instant.';
+
         setMessages((prev) => [
           ...prev,
           {
             id: `e-${Date.now()}`,
             role: 'assistant',
-            text:
-              data.error ||
-              'Je n’ai pas pu obtenir de réponse pour le moment. Vérifiez votre connexion ou réessayez.',
+            text: data.error || fallbackMsg,
             isError: true,
+            retryPrompt: text,
           },
         ]);
       } else {
@@ -172,17 +190,25 @@ export const AiCoachDrawer: React.FC<AiCoachDrawerProps> = ({
           },
         ]);
       }
-    } catch {
+    } catch (err: unknown) {
+      const isAbort = err instanceof DOMException && err.name === 'AbortError';
+      const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
       setMessages((prev) => [
         ...prev,
         {
           id: `e-${Date.now()}`,
           role: 'assistant',
-          text: 'Connexion au serveur d’aide interrompue. Réessayez dans un instant.',
+          text: isOffline
+            ? 'Votre appareil semble actuellement hors ligne. Reconnectez-vous puis cliquez sur Réessayer.'
+            : isAbort
+              ? 'La réponse a pris un peu trop de temps. Cliquez sur « Réessayer » pour relancer la question.'
+              : 'Le serveur de l’assistant n’a pas répondu à temps. Cliquez sur « Réessayer » dans quelques secondes.',
           isError: true,
+          retryPrompt: text,
         },
       ]);
     } finally {
+      window.clearTimeout(timeoutId);
       setLoading(false);
     }
   };
@@ -295,6 +321,17 @@ export const AiCoachDrawer: React.FC<AiCoachDrawerProps> = ({
                     <div className="leading-relaxed">{msg.text}</div>
                   ) : (
                     renderFormattedText(msg.text)
+                  )}
+                  {msg.isError && msg.retryPrompt && (
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => void sendQuestion(msg.retryPrompt!, true)}
+                      className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white hover:bg-[#FEE2E2] border border-[#FCA5A5] text-[#991B1B] text-[11px] font-extrabold cursor-pointer disabled:opacity-50"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Réessayer</span>
+                    </button>
                   )}
                 </div>
               </div>

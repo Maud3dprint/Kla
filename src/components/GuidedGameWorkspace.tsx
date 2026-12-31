@@ -12,6 +12,7 @@ import {
   FileMusic,
   FolderOpen,
   Gamepad2,
+  GraduationCap,
   Guitar,
   Keyboard,
   Layers,
@@ -51,7 +52,11 @@ import {
 import {
   ARP_MODES,
   DRUM_PADS,
+  formatScaleDisplayName,
+  getChordPrimaryLabel,
   getInstrumentById,
+  getMelodyPrimaryLabel,
+  getMelodySecondaryLabel,
   SCALES,
   STEP_REC_OPTIONS,
   transposeNote,
@@ -65,6 +70,7 @@ import {
   KeyboardLayout,
   LooperNoteEvent,
   MelodySlot,
+  NoteNotation,
   ScaleDefinition,
   SectionId,
   StepRecSpan,
@@ -76,6 +82,7 @@ import {
   RealInstrumentView,
 } from '../utils/realInstrumentGuide';
 import { RealInstrumentBoard } from './RealInstrumentBoard';
+import { MusicProfessorMasterclass } from './MusicProfessorMasterclass';
 
 type GamePhase = 'briefing' | 'demo' | 'practice';
 
@@ -85,6 +92,7 @@ interface GuidedGameWorkspaceProps {
   stepProgress: number;
   justCompleted: boolean;
   layout: KeyboardLayout;
+  noteNotation: NoteNotation;
   scale: ScaleDefinition;
   scaleId: string;
   activeInstrument: InstrumentId;
@@ -118,6 +126,7 @@ interface GuidedGameWorkspaceProps {
   onExitToStudio: () => void;
   onClearCurrentMelody: () => void;
   onToggleLayout: () => void;
+  onToggleNoteNotation: () => void;
   onSelectSlot: (slotIndex: number) => void;
   onSelectScale: (scaleId: string) => void;
   onPressChord: (chord: ChordSlot) => void;
@@ -168,6 +177,7 @@ export const GuidedGameWorkspace: React.FC<GuidedGameWorkspaceProps> = ({
   stepProgress,
   justCompleted,
   layout,
+  noteNotation,
   scale,
   scaleId,
   activeInstrument,
@@ -201,6 +211,7 @@ export const GuidedGameWorkspace: React.FC<GuidedGameWorkspaceProps> = ({
   onExitToStudio,
   onClearCurrentMelody,
   onToggleLayout,
+  onToggleNoteNotation,
   onSelectSlot,
   onSelectScale,
   onPressChord,
@@ -244,6 +255,7 @@ export const GuidedGameWorkspace: React.FC<GuidedGameWorkspaceProps> = ({
 }) => {
   const [showTip, setShowTip] = useState(true);
   const [mapOpen, setMapOpen] = useState(false);
+  const [professorOpen, setProfessorOpen] = useState(false);
 
   // Cycle pédagogique en 3 phases calmes : briefing (pop-up) -> demo (lente + bulles sur nouvelles touches) -> practice (validation manuelle)
   const [phase, setPhase] = useState<GamePhase>('briefing');
@@ -287,6 +299,14 @@ export const GuidedGameWorkspace: React.FC<GuidedGameWorkspaceProps> = ({
     setPhase('practice');
     setDemoStepIdx(-1);
     setCalloutRect(null);
+  }, [clearDemoTimers]);
+
+  const handleOpenProfessor = useCallback(() => {
+    clearDemoTimers();
+    setDemoStepIdx(-1);
+    setCalloutRect(null);
+    setMapOpen(false);
+    setProfessorOpen(true);
   }, [clearDemoTimers]);
 
   const playDemoStepSound = useCallback((step: GameDemoStep) => {
@@ -615,6 +635,22 @@ export const GuidedGameWorkspace: React.FC<GuidedGameWorkspaceProps> = ({
     return { left, top, width: popupW, placeBelow, arrowLeft };
   }, [calloutRect]);
 
+  if (professorOpen) {
+    return (
+      <MusicProfessorMasterclass
+        layout={layout}
+        allLevelsCompleted={allDone}
+        completedCount={completedIds.length}
+        totalLevels={total}
+        onBackToLevels={() => setProfessorOpen(false)}
+        onOpenStudio={() => {
+          setProfessorOpen(false);
+          onExitToStudio();
+        }}
+      />
+    );
+  }
+
   return (
     <div className="min-h-[100dvh] w-full bg-[#DCE4EC] text-[#0F172A] flex flex-col">
       {/* ============================================================
@@ -726,12 +762,44 @@ export const GuidedGameWorkspace: React.FC<GuidedGameWorkspaceProps> = ({
 
             <button
               type="button"
+              onClick={onToggleNoteNotation}
+              title={
+                noteNotation === 'fr'
+                  ? 'Notes en français (Do Ré Mi · La min) — Cliquer pour passer en anglais (C D E · Am Em)'
+                  : 'Notes en anglais (C=Do · D=Ré · E=Mi · F=Fa · G=Sol · A=La · B=Si) — Cliquer pour revenir en français'
+              }
+              className={`h-8 px-2.5 rounded-lg border text-xs font-mono-tabular font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                noteNotation === 'en'
+                  ? 'bg-[#E0F2FE] hover:bg-[#BAE6FD] border-[#0284C7]/70 text-[#0369A1]'
+                  : 'bg-[#F8FAFC] hover:bg-[#E2E8F0] border-[#CBD5E1] text-[#334155]'
+              }`}
+            >
+              <span>{noteNotation === 'fr' ? 'Do·Ré' : 'C·D·E'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleReopenBriefing}
               title="Relire l'explication complète et revoir la démonstration"
               className="h-8 px-2.5 rounded-lg bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#93C5FD] text-xs font-bold text-[#1D4ED8] flex items-center gap-1.5 cursor-pointer"
             >
               <BookOpen className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Explication & Démo</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleOpenProfessor}
+              title="Ouvrir le Cours du Professeur : règles musicales, rythmes, styles, conseils de composition"
+              className={`h-8 px-2.5 rounded-lg border text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                allDone
+                  ? 'bg-[#D97706] hover:bg-[#B45309] border-[#B45309] text-white shadow-xs'
+                  : 'bg-[#FEF3C7] hover:bg-[#FDE68A] border-[#F59E0B] text-[#92400E]'
+              }`}
+            >
+              <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Cours du Professeur</span>
+              <span className="sm:hidden">Prof</span>
             </button>
 
             <button
@@ -819,6 +887,46 @@ export const GuidedGameWorkspace: React.FC<GuidedGameWorkspaceProps> = ({
                 );
               })}
             </div>
+
+            {/* Étape finale après les 36 niveaux : Cours du Professeur de Composition */}
+            <div className="mt-3 rounded-2xl border-2 border-[#F59E0B] bg-gradient-to-r from-[#FFFBEB] via-[#FEF3C7] to-[#FFFBEB] p-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0 flex-1">
+                <div className="w-10 h-10 rounded-xl bg-[#D97706] text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <GraduationCap className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#B45309]">
+                      Étape finale · Masterclass du Professeur
+                    </span>
+                    <span
+                      className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                        allDone
+                          ? 'bg-[#16A34A] text-white'
+                          : 'bg-white border border-[#F59E0B] text-[#92400E]'
+                      }`}
+                    >
+                      {allDone ? 'Débloqué · Parcours 36/36 terminé !' : 'Accessible en avant-première'}
+                    </span>
+                  </div>
+                  <h3 className="text-sm font-black text-[#0F172A] mt-0.5">
+                    Apprendre à composer sa propre musique de A à Z
+                  </h3>
+                  <p className="text-xs text-[#78350F] mt-0.5">
+                    Par où commencer, rythmes et styles avec écoute en direct, règles des accords, mélodie, structure, ce qui se fait ou non, et comment trouver sa touche personnelle.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleOpenProfessor}
+                className="h-10 px-4 rounded-xl bg-[#D97706] hover:bg-[#B45309] text-white text-xs sm:text-sm font-extrabold flex items-center gap-2 cursor-pointer shadow-xs shrink-0"
+              >
+                <GraduationCap className="w-4 h-4" />
+                <span>Ouvrir le Cours du Professeur</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -843,7 +951,9 @@ export const GuidedGameWorkspace: React.FC<GuidedGameWorkspaceProps> = ({
               <div className="flex items-center gap-2 text-xs sm:text-sm font-bold">
                 <CheckCircle2 className="w-5 h-5 shrink-0" />
                 <span>
-                  Bravo, objectif atteint ! Testez librement ces nouvelles touches autant que vous voulez, puis passez à la suite quand vous êtes prêt.
+                  {safeIdx < total - 1
+                    ? 'Bravo, objectif atteint ! Testez librement ces nouvelles touches autant que vous voulez, puis passez à la suite quand vous êtes prêt.'
+                    : 'Bravo, vous avez terminé les 36 niveaux ! Ouvrez maintenant le Cours du Professeur pour apprendre à composer vos propres musiques de A à Z.'}
                 </span>
               </div>
               {safeIdx < total - 1 ? (
@@ -859,14 +969,25 @@ export const GuidedGameWorkspace: React.FC<GuidedGameWorkspaceProps> = ({
                   <ArrowRight className="w-4 h-4" />
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={onExitToStudio}
-                  className="h-9 px-4 rounded-xl bg-[#FDE047] hover:bg-[#FACC15] text-[#0F172A] text-xs sm:text-sm font-extrabold flex items-center gap-1.5 cursor-pointer shadow-xs shrink-0"
-                >
-                  <Trophy className="w-4 h-4" />
-                  <span>Ouvrir le Studio complet</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleOpenProfessor}
+                    className="h-9 px-4 rounded-xl bg-[#FDE047] hover:bg-[#FACC15] text-[#0F172A] text-xs sm:text-sm font-extrabold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  >
+                    <GraduationCap className="w-4 h-4" />
+                    <span>Cours du Professeur (Composer)</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onExitToStudio}
+                    className="h-9 px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/40 text-white text-xs sm:text-sm font-extrabold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Trophy className="w-4 h-4" />
+                    <span>Studio complet</span>
+                  </button>
+                </div>
               )}
             </div>
           )}
@@ -1143,7 +1264,7 @@ export const GuidedGameWorkspace: React.FC<GuidedGameWorkspaceProps> = ({
                 >
                   {SCALES.map((s) => (
                     <option key={s.id} value={s.id}>
-                      Gamme : {s.name} ({s.mood})
+                      Gamme : {formatScaleDisplayName(s, noteNotation)} ({s.mood})
                     </option>
                   ))}
                 </select>
@@ -1488,12 +1609,13 @@ export const GuidedGameWorkspace: React.FC<GuidedGameWorkspaceProps> = ({
                     </button>
 
                     {stepRecActive && (
-                      <div className="flex items-center gap-1 bg-[#EFF6FF] border border-[#93C5FD] rounded-xl p-1">
+                      <div className="flex flex-wrap items-center gap-1 bg-[#EFF6FF] border border-[#93C5FD] rounded-xl p-1">
                         {STEP_REC_OPTIONS.map((opt) => (
                           <button
                             key={opt.span}
                             type="button"
                             onClick={() => onChangeStepRecSpan(opt.span)}
+                            title={opt.label}
                             className={`h-7 px-2 rounded-lg text-[11px] font-bold cursor-pointer ${
                               stepRecSpan === opt.span
                                 ? 'bg-[#2563EB] text-white'
@@ -1856,6 +1978,7 @@ export const GuidedGameWorkspace: React.FC<GuidedGameWorkspaceProps> = ({
             activeChordSymbol={hoveredGuideCue?.chordSymbol ?? null}
             activeColor={getInstrumentById(activeInstrument).accentColor}
             isPlaying={isPlaying}
+            noteNotation={noteNotation}
             onPlayDirectNote={onPlayDirectBoardNote}
             onClose={onToggleRealInstrument}
           />
@@ -1939,14 +2062,18 @@ export const GuidedGameWorkspace: React.FC<GuidedGameWorkspaceProps> = ({
                       </div>
                       <div>
                         <div className="text-xl sm:text-2xl font-extrabold leading-tight">
-                          {chord.symbol}
+                          {getChordPrimaryLabel(chord, noteNotation)}
                         </div>
                         <div
                           className={`text-[11px] font-semibold truncate ${
                             demoActive ? 'text-white/90' : 'text-[#64748B]'
                           }`}
                         >
-                          {chordCue ? chordCue.compact : chord.frenchName}
+                          {chordCue
+                            ? chordCue.compact
+                            : noteNotation === 'en'
+                              ? chord.frenchName
+                              : `${chord.symbol} · ${chord.frenchName}`}
                         </div>
                       </div>
                     </button>
@@ -2057,14 +2184,16 @@ export const GuidedGameWorkspace: React.FC<GuidedGameWorkspaceProps> = ({
                             : 'text-xl sm:text-2xl'
                         } font-extrabold leading-tight`}
                       >
-                        {slot.frenchLabel}
+                        {getMelodyPrimaryLabel(slot, noteNotation)}
                       </div>
                       <div
                         className={`text-xs font-mono-tabular mt-0.5 ${
                           demoActive ? 'text-white/90' : 'text-[#64748B]'
                         }`}
                       >
-                        {noteCue ? noteCue.compact : shiftedNote}
+                        {noteCue
+                          ? noteCue.compact
+                          : getMelodySecondaryLabel(slot, shiftedNote, noteNotation)}
                       </div>
                     </div>
                   </button>
@@ -2087,9 +2216,19 @@ export const GuidedGameWorkspace: React.FC<GuidedGameWorkspaceProps> = ({
                 </strong>
               </span>
             ) : (
-              <span className="font-bold text-[#15803D]">
-                Dernier niveau du parcours complet — vous maîtrisez 100% du studio !
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-bold text-[#15803D]">
+                  Dernier niveau atteint — place à la composition !
+                </span>
+                <button
+                  type="button"
+                  onClick={handleOpenProfessor}
+                  className="px-2.5 py-1 rounded-lg bg-[#FEF3C7] hover:bg-[#FDE68A] border border-[#F59E0B] text-[#92400E] font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <GraduationCap className="w-3.5 h-3.5" />
+                  <span>Ouvrir le Cours du Professeur</span>
+                </button>
+              </div>
             )}
           </div>
           <span className="font-mono-tabular font-semibold">

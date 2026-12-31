@@ -5,8 +5,12 @@ import {
   CHORD_KEY_SLOTS,
   CUSTOM_SAMPLE_SLOTS,
   DRUM_PADS,
+  getChordPrimaryLabel,
+  getChordSecondaryLabel,
   getContrastText,
   getInstrumentById,
+  getMelodyPrimaryLabel,
+  getMelodySecondaryLabel,
   TECHNO_PADS,
   transposeNote,
 } from '../data/musicTheory';
@@ -19,6 +23,7 @@ import {
   InstrumentId,
   KeyboardLayout,
   MelodySlot,
+  NoteNotation,
   ScaleDefinition,
   TechnoPadId,
 } from '../types/music';
@@ -32,6 +37,7 @@ interface PerformanceKeyboardDeckProps {
   scale: ScaleDefinition;
   activeInstrument: InstrumentId;
   keyboardLayout: KeyboardLayout;
+  noteNotation: NoteNotation;
   octaveShift: number;
   onChangeOctave: (delta: number) => void;
   arpMode: ArpMode;
@@ -84,6 +90,7 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
   scale,
   activeInstrument,
   keyboardLayout,
+  noteNotation,
   octaveShift,
   onChangeOctave,
   arpMode,
@@ -436,21 +443,21 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                               isPressed ? 'opacity-85' : 'text-[#475569]'
                             }`}
                           >
-                            {chord.shortFrench}
+                            {getChordSecondaryLabel(chord, noteNotation)}
                           </span>
                         )}
                       </div>
 
                       <div className="mt-auto min-w-0">
-                        <div className="font-mono-tabular text-lg sm:text-2xl [@media(max-height:540px)]:text-base font-bold tracking-tight leading-none">
-                          {chord.symbol}
+                        <div className="font-mono-tabular text-lg sm:text-2xl [@media(max-height:540px)]:text-base font-bold tracking-tight leading-none truncate">
+                          {getChordPrimaryLabel(chord, noteNotation)}
                         </div>
                         <div
                           className={`text-[11px] font-medium mt-0.5 truncate landscape-hide ${
                             isPressed ? 'opacity-85' : 'text-[#475569]'
                           }`}
                         >
-                          {chord.shortFrench}
+                          {getChordSecondaryLabel(chord, noteNotation)}
                         </div>
                       </div>
                     </button>
@@ -768,14 +775,16 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
 
                         <div className="mt-auto min-w-0">
                           <div className="text-sm sm:text-lg [@media(max-height:540px)]:text-sm font-bold leading-none">
-                            {slot.frenchLabel}
+                            {getMelodyPrimaryLabel(slot, noteNotation)}
                           </div>
                           <div
                             className={`font-mono-tabular text-[10px] mt-0.5 truncate landscape-hide ${
                               isPressed ? 'opacity-85' : 'text-[#475569]'
                             }`}
                           >
-                            {guideBadge ? `${transposed} · ${guideBadge.compact}` : transposed}
+                            {guideBadge
+                              ? `${transposed} · ${guideBadge.compact}`
+                              : getMelodySecondaryLabel(slot, transposed, noteNotation)}
                           </div>
                         </div>
                       </button>

@@ -5,7 +5,9 @@ import {
   InstrumentCategory,
   InstrumentConfig,
   InstrumentId,
+  LooperNoteEvent,
   MelodySlot,
+  NoteNotation,
   PresetGroove,
   ScaleDefinition,
   SectionId,
@@ -637,6 +639,117 @@ export function transposeNote(note: string, octaveDelta: number): string {
   const pitch = match[1];
   const oct = Math.max(1, Math.min(7, parseInt(match[2], 10) + octaveDelta));
   return `${pitch}${oct}`;
+}
+
+const ENGLISH_TO_FRENCH_CLASS: Record<string, string> = {
+  C: 'Do',
+  'C#': 'Do#',
+  Db: 'Réb',
+  D: 'Ré',
+  'D#': 'Mib',
+  Eb: 'Mib',
+  E: 'Mi',
+  F: 'Fa',
+  'F#': 'Fa#',
+  Gb: 'Solb',
+  G: 'Sol',
+  'G#': 'Sol#',
+  Ab: 'Lab',
+  A: 'La',
+  'A#': 'Sib',
+  Bb: 'Sib',
+  B: 'Si',
+};
+
+/** Extrait la classe de note anglaise sans octave (ex. 'C4' -> 'C', 'F#5' -> 'F#', 'A#4' -> 'Bb' optionnel) */
+export function noteToEnglishClass(note: string): string {
+  const match = note.match(/^([A-G][#b]?)/);
+  if (!match) return note;
+  return match[1];
+}
+
+/** Formate une note scientifique ('C4', 'F#4', 'A3'...) en FR ('Do', 'Do4') ou EN ('C', 'C4') */
+export function formatNoteLabel(
+  note: string,
+  notation: NoteNotation,
+  includeOctave = false
+): string {
+  const match = note.match(/^([A-G][#b]?)(-?\d+)?$/);
+  if (!match) return note;
+  const cls = match[1];
+  const oct = match[2] ?? '';
+  if (notation === 'en') {
+    return includeOctave ? `${cls}${oct}` : cls;
+  }
+  const fr = ENGLISH_TO_FRENCH_CLASS[cls] ?? cls;
+  return includeOctave ? `${fr}${oct}` : fr;
+}
+
+/** Formate un symbole d'accord ('Am', 'Em', 'C', 'F#m', 'Bb'...) en FR ('La min' / 'Lam') ou EN ('Am') */
+export function formatChordSymbol(
+  symbol: string,
+  notation: NoteNotation,
+  compact = false
+): string {
+  if (notation === 'en') return symbol;
+  const match = symbol.match(/^([A-G][#b]?)(m?)(.*)$/);
+  if (!match) return symbol;
+  const rootFr = ENGLISH_TO_FRENCH_CLASS[match[1]] ?? match[1];
+  const isMinor = match[2] === 'm';
+  const rest = match[3] ?? '';
+  if (compact) {
+    return isMinor ? `${rootFr}m${rest}` : `${rootFr}${rest}`;
+  }
+  return isMinor ? `${rootFr} min${rest}` : `${rootFr} maj${rest}`;
+}
+
+export function getChordPrimaryLabel(chord: ChordSlot, notation: NoteNotation): string {
+  return notation === 'en' ? chord.symbol : chord.shortFrench;
+}
+
+export function getChordSecondaryLabel(chord: ChordSlot, notation: NoteNotation): string {
+  return notation === 'en' ? chord.shortFrench : chord.symbol;
+}
+
+export function getChordDetailLabel(chord: ChordSlot, notation: NoteNotation): string {
+  return notation === 'en' ? `${chord.symbol} (${chord.frenchName})` : `${chord.frenchName} (${chord.symbol})`;
+}
+
+export function getMelodyPrimaryLabel(slot: MelodySlot, notation: NoteNotation): string {
+  return notation === 'en' ? noteToEnglishClass(slot.note) : slot.frenchLabel;
+}
+
+export function getMelodySecondaryLabel(
+  slot: MelodySlot,
+  shiftedNote: string,
+  notation: NoteNotation
+): string {
+  return notation === 'en' ? `${shiftedNote} · ${slot.frenchLabel}` : shiftedNote;
+}
+
+/** Traduit dynamiquement le label d'une case du séquenceur (note ou accord) selon FR / EN */
+export function formatEventStepLabel(
+  ev: Pick<LooperNoteEvent, 'type' | 'notes' | 'label'>,
+  notation: NoteNotation
+): string {
+  if (ev.type === 'note' && ev.notes[0]) {
+    return formatNoteLabel(ev.notes[0], notation, false);
+  }
+  if (ev.type === 'chord') {
+    return formatChordSymbol(ev.label, notation, true);
+  }
+  return ev.label;
+}
+
+/** Affiche le nom de la gamme avec son équivalent anglais si mode EN actif */
+export function formatScaleDisplayName(scale: ScaleDefinition, notation: NoteNotation): string {
+  if (notation === 'fr') return scale.name;
+  const tonic = scale.chords[0]?.symbol ?? '';
+  if (!tonic) return scale.name;
+  const engRoot = tonic.replace(/m$/, '');
+  const isMinor = tonic.endsWith('m');
+  const engName = isMinor ? `${engRoot} Minor` : `${engRoot} Major`;
+  return `${engName} (${scale.name})`;
 }
 
 interface ScaleBlueprint {
