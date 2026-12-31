@@ -170,7 +170,7 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
     >
       {/* Gauche : Boucle 16 temps en 4 groupes de 4 temps */}
       <div
-        className="col-span-12 sm:col-span-7 [@media(max-height:540px)]:col-span-7 lg:col-span-8 bg-[#E6ECF2] border rounded-xl [@media(max-height:540px)]:rounded-lg p-2 [@media(max-height:540px)]:p-1 flex flex-col justify-between gap-1.5 [@media(max-height:540px)]:gap-0.5 transition-colors duration-200 shadow-xs"
+        className="col-span-12 sm:col-span-7 [@media(max-height:540px)]:col-span-7 lg:col-span-8 bg-[#E6ECF2] border rounded-xl [@media(max-height:540px)]:rounded-lg p-2 [@media(max-height:740px)]:p-1.5 [@media(max-height:540px)]:p-1 flex flex-col justify-between gap-1.5 [@media(max-height:740px)]:gap-1 [@media(max-height:540px)]:gap-0.5 transition-colors duration-200 shadow-xs"
         style={{ borderColor: `${color}80` }}
       >
         <div className="flex items-center justify-between gap-1 flex-nowrap min-w-0">
@@ -562,7 +562,7 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
                         ? `Placer le curseur Pas à pas sur la case ${step + 1}${stepLabel ? ` (${stepLabel})` : ''}`
                         : `Temps ${step + 1}${stepLabel ? ` — ${stepLabel}` : ''}`
                     }
-                    className={`relative h-9 sm:h-11 [@media(max-height:540px)]:h-5 rounded-md border flex flex-col items-center justify-center px-0.5 transition-all duration-75 cursor-pointer select-none ${
+                    className={`relative h-9 sm:h-11 [@media(max-height:740px)]:h-8 [@media(max-height:540px)]:h-5 rounded-md border flex flex-col items-center justify-center px-0.5 transition-all duration-75 cursor-pointer select-none ${
                       isStepRecTarget
                         ? 'ring-2 ring-[#D97706] bg-[#FEF3C7]/80 border-[#D97706]'
                         : isCursor
@@ -610,7 +610,7 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
       </div>
 
       {/* Droite : Effets sonores simples (100% réglables au clavier) */}
-      <div className="col-span-12 sm:col-span-5 [@media(max-height:540px)]:col-span-5 lg:col-span-4 bg-[#E6ECF2] border border-[#BDCAD7] rounded-xl [@media(max-height:540px)]:rounded-lg p-2 [@media(max-height:540px)]:p-1 flex flex-col justify-between gap-1.5 [@media(max-height:540px)]:gap-0.5 shadow-xs">
+      <div className="col-span-12 sm:col-span-5 [@media(max-height:540px)]:col-span-5 lg:col-span-4 bg-[#E6ECF2] border border-[#BDCAD7] rounded-xl [@media(max-height:540px)]:rounded-lg p-2 [@media(max-height:740px)]:p-1.5 [@media(max-height:540px)]:p-1 flex flex-col justify-between gap-1.5 [@media(max-height:740px)]:gap-1 [@media(max-height:540px)]:gap-0.5 shadow-xs">
         <div className="grid grid-cols-3 gap-1.5 [@media(max-height:540px)]:gap-1">
           {/* Vitesse / Tempo (↑ ↓) */}
           <div className="flex flex-col gap-0.5" title="Régler la vitesse au clavier : flèches ↓ et ↑">
@@ -712,7 +712,7 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
                 : undefined
             }
             title="Maintenez appuyé (ou touche U) pour hacher le son en rythme"
-            className={`h-8 sm:h-9 [@media(max-height:540px)]:h-5 rounded-lg [@media(max-height:540px)]:rounded-md border px-1.5 flex items-center justify-center gap-1 text-xs [@media(max-height:540px)]:text-[10px] font-semibold transition-all duration-100 select-none touch-none cursor-pointer ${
+            className={`h-8 sm:h-9 [@media(max-height:740px)]:h-7 [@media(max-height:540px)]:h-5 rounded-lg [@media(max-height:540px)]:rounded-md border px-1.5 flex items-center justify-center gap-1 text-xs [@media(max-height:540px)]:text-[10px] font-semibold transition-all duration-100 select-none touch-none cursor-pointer ${
               fx.stutterActive
                 ? 'scale-[0.98]'
                 : 'bg-[#EFF3F7] border-[#BDCAD7] text-[#17212E] hover:bg-[#DFE7EF]'
@@ -734,7 +734,7 @@ export const SequencerFxDeck: React.FC<SequencerFxDeckProps> = ({
             onPointerUp={() => onFilterRiseChange(false)}
             onPointerCancel={() => onFilterRiseChange(false)}
             title="Maintenez appuyé (ou touche I) pour créer une montée sonore"
-            className={`h-8 sm:h-9 [@media(max-height:540px)]:h-5 rounded-lg [@media(max-height:540px)]:rounded-md border px-1.5 flex items-center justify-center gap-1 text-xs [@media(max-height:540px)]:text-[10px] font-semibold transition-all duration-100 select-none touch-none cursor-pointer ${
+            className={`h-8 sm:h-9 [@media(max-height:740px)]:h-7 [@media(max-height:540px)]:h-5 rounded-lg [@media(max-height:540px)]:rounded-md border px-1.5 flex items-center justify-center gap-1 text-xs [@media(max-height:540px)]:text-[10px] font-semibold transition-all duration-100 select-none touch-none cursor-pointer ${
               fx.filterRiseActive
                 ? 'bg-[#17212E] border-[#17212E] text-white scale-[0.98]'
                 : 'bg-[#EFF3F7] border-[#BDCAD7] text-[#17212E] hover:bg-[#DFE7EF]'

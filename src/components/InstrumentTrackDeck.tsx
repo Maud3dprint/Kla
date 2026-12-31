@@ -318,7 +318,7 @@ export const InstrumentTrackDeck: React.FC<InstrumentTrackDeckProps> = ({
                 backgroundColor: isActive ? `${color}22` : '#EFF3F7',
                 boxShadow: isActive ? `0 0 0 1px ${color} inset` : undefined,
               }}
-              className={`relative rounded-xl [@media(max-height:540px)]:rounded-lg px-2 py-1.5 [@media(max-height:540px)]:py-0.5 [@media(max-height:540px)]:px-1.5 border transition-all duration-150 cursor-pointer flex flex-col justify-between min-h-[46px] [@media(max-height:540px)]:min-h-0 [@media(max-height:540px)]:h-7 overflow-hidden hover:brightness-[0.98] ${
+              className={`relative rounded-xl [@media(max-height:540px)]:rounded-lg px-2 py-1.5 [@media(max-height:740px)]:py-1 [@media(max-height:540px)]:py-0.5 [@media(max-height:540px)]:px-1.5 border transition-all duration-150 cursor-pointer flex flex-col justify-between min-h-[46px] [@media(max-height:740px)]:min-h-[40px] [@media(max-height:540px)]:min-h-0 [@media(max-height:540px)]:h-7 overflow-hidden hover:brightness-[0.98] ${
                 isMuted ? 'opacity-55' : ''
               }`}
             >

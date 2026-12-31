@@ -161,7 +161,7 @@ const FretboardCanvas: React.FC<FretboardCanvasProps> = ({
               return (
                 <div
                   key={str.stringNumber}
-                  className="grid items-center h-[21px] sm:h-[23px] [@media(max-height:540px)]:h-[17px]"
+                  className="grid items-center h-[21px] sm:h-[23px] [@media(max-height:760px)]:h-[18px] [@media(max-height:540px)]:h-[16px]"
                   style={{
                     gridTemplateColumns: `46px 34px repeat(${spec.fretCount}, minmax(0, 1fr))`,
                   }}
@@ -293,7 +293,7 @@ const KalimbaCanvas: React.FC<KalimbaCanvasProps> = ({
         />
 
         {/* 17 brushed steel tines arranged in authentic alternating V-shape */}
-        <div className="relative z-10 grid grid-cols-17 gap-1 items-start h-[108px] sm:h-[118px] [@media(max-height:540px)]:h-[82px]">
+        <div className="relative z-10 grid grid-cols-17 gap-1 items-start h-[104px] sm:h-[114px] [@media(max-height:760px)]:h-[86px] [@media(max-height:540px)]:h-[74px]">
           {KALIMBA_17_TINES.map((tine) => {
             const isActive = activeTineIndices.has(tine.index);
             return (
@@ -375,7 +375,7 @@ const PianoCanvas: React.FC<PianoCanvasProps> = ({
 
   return (
     <div className="w-full overflow-x-auto no-scrollbar">
-      <div className="min-w-[460px] relative h-[96px] sm:h-[108px] [@media(max-height:540px)]:h-[76px] rounded-lg overflow-hidden border border-[#94A3B8] bg-[#CBD5E1] select-none">
+      <div className="min-w-[460px] relative h-[92px] sm:h-[104px] [@media(max-height:760px)]:h-[78px] [@media(max-height:540px)]:h-[68px] rounded-lg overflow-hidden border border-[#94A3B8] bg-[#CBD5E1] select-none">
         {/* White keys */}
         <div className="grid grid-cols-15 h-full gap-px bg-[#94A3B8]">
           {PIANO_WHITE_MIDIS.map((midi) => {

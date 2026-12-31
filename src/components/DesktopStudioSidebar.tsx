@@ -70,10 +70,10 @@ export const DesktopStudioSidebar: React.FC<DesktopStudioSidebarProps> = ({
   return (
     <aside
       aria-label="Panneau Studio Ordinateur"
-      className="hidden xl:flex [@media(max-height:540px)]:hidden w-[276px] shrink-0 flex-col gap-2 min-h-0 overflow-hidden"
+      className="hidden xl:flex [@media(max-height:540px)]:hidden w-[276px] shrink-0 flex-col gap-2 [@media(max-height:740px)]:gap-1.5 min-h-0 overflow-hidden"
     >
       {/* Carte 1 : Connexion & Synchro Ordinateur <-> Téléphone */}
-      <div className="shrink-0 rounded-xl bg-[#E6ECF2] border border-[#BDCAD7] p-2.5 space-y-2 shadow-xs">
+      <div className="shrink-0 rounded-xl bg-[#E6ECF2] border border-[#BDCAD7] p-2.5 [@media(max-height:740px)]:p-2 space-y-2 [@media(max-height:740px)]:space-y-1.5 shadow-xs">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <Laptop className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
@@ -149,7 +149,7 @@ export const DesktopStudioSidebar: React.FC<DesktopStudioSidebarProps> = ({
       </div>
 
       {/* Carte 2 : Mini Mixeur Live 6 pistes */}
-      <div className="shrink-0 rounded-xl bg-[#E6ECF2] border border-[#BDCAD7] p-2.5 space-y-1.5 shadow-xs">
+      <div className="shrink-0 rounded-xl bg-[#E6ECF2] border border-[#BDCAD7] p-2.5 [@media(max-height:740px)]:p-2 space-y-1.5 [@media(max-height:740px)]:space-y-1 shadow-xs">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <Sliders className="w-3.5 h-3.5 text-[#0284C7]" />
@@ -158,7 +158,7 @@ export const DesktopStudioSidebar: React.FC<DesktopStudioSidebarProps> = ({
           <span className="text-[10px] font-mono-tabular text-[#475569]">1–6</span>
         </div>
 
-        <div className="space-y-1">
+        <div className="space-y-1 [@media(max-height:740px)]:space-y-0.5">
           {quickSlots.map((instId, idx) => {
             const inst = getInstrumentById(instId);
             const vol = trackVolumes[instId] ?? 80;
@@ -171,7 +171,7 @@ export const DesktopStudioSidebar: React.FC<DesktopStudioSidebarProps> = ({
               <div
                 key={`desk-mix-${idx}-${instId}`}
                 onClick={() => onSelectSlot(idx)}
-                className={`rounded-lg px-2 py-1 border transition-colors cursor-pointer flex items-center gap-1.5 ${
+                className={`rounded-lg px-2 py-1 [@media(max-height:740px)]:py-0.5 border transition-colors cursor-pointer flex items-center gap-1.5 ${
                   isActive
                     ? 'bg-[#EFF3F7] border-[#17212E]/60'
                     : 'bg-[#EFF3F7]/75 border-[#C6D2DE] hover:bg-[#EFF3F7]'
@@ -226,7 +226,7 @@ export const DesktopStudioSidebar: React.FC<DesktopStudioSidebarProps> = ({
       </div>
 
       {/* Carte 3 : Bibliothèque Rapide des Morceaux */}
-      <div className="flex-1 min-h-0 rounded-xl bg-[#E6ECF2] border border-[#BDCAD7] p-2.5 flex flex-col gap-2 shadow-xs overflow-hidden">
+      <div className="flex-1 min-h-0 rounded-xl bg-[#E6ECF2] border border-[#BDCAD7] p-2.5 [@media(max-height:740px)]:p-2 flex flex-col gap-1.5 shadow-xs overflow-hidden">
         <div className="shrink-0 flex items-center justify-between gap-1.5">
           <div className="flex items-center gap-1.5 min-w-0">
             <FolderOpen className="w-3.5 h-3.5 text-[#059669] shrink-0" />

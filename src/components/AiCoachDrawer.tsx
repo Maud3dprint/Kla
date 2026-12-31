@@ -242,9 +242,9 @@ export const AiCoachDrawer: React.FC<AiCoachDrawerProps> = ({
           type="button"
           onClick={() => onOpenChange(true)}
           title="Discuter avec l’assistant IA KlaSynth (gratuit, connaît toutes les touches)"
-          className="fixed bottom-3 right-3 z-40 h-11 px-4 rounded-2xl bg-[#0284C7] hover:bg-[#0369A1] text-white shadow-lg border-2 border-white/80 flex items-center gap-2 text-xs sm:text-sm font-extrabold cursor-pointer transition-transform hover:scale-[1.03]"
+          className="fixed bottom-2.5 right-2.5 z-40 h-9 px-3 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white shadow-lg border-2 border-white/85 flex items-center gap-1.5 text-xs font-extrabold cursor-pointer transition-transform hover:scale-[1.03]"
         >
-          <MessageCircleQuestion className="w-4 h-4 shrink-0" />
+          <MessageCircleQuestion className="w-3.5 h-3.5 shrink-0" />
           <span>Aide IA</span>
         </button>
       )}

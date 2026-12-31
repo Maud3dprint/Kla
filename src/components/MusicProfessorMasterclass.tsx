@@ -278,26 +278,26 @@ export const MusicProfessorMasterclass: React.FC<MusicProfessorMasterclassProps>
   const checkedCount = Object.values(checkedItems).filter(Boolean).length;
 
   return (
-    <div className="min-h-[100dvh] w-full bg-[#DCE4EC] text-[#0F172A] flex flex-col">
+    <div className="h-dvh w-screen overflow-hidden bg-[#DCE4EC] text-[#0F172A] flex flex-col">
       {/* En-tête du Professeur de Musique */}
-      <header className="shrink-0 bg-white border-b border-[#CBD5E1] px-3 sm:px-5 py-2.5 shadow-xs">
-        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-[#D97706] text-white flex items-center justify-center shrink-0 shadow-xs">
-              <GraduationCap className="w-5 h-5" />
+      <header className="shrink-0 bg-white border-b border-[#CBD5E1] px-3 sm:px-4 py-1.5 shadow-xs">
+        <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-[#D97706] text-white flex items-center justify-center shrink-0 shadow-xs">
+              <GraduationCap className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#B45309]">
+              <div className="flex items-center gap-1.5 flex-wrap leading-none">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#B45309]">
                   Cours du Professeur · Composition &amp; Styles
                 </span>
-                <span className="text-[11px] font-bold px-1.5 py-0.5 rounded bg-[#FEF3C7] text-[#92400E] border border-[#F59E0B]/60">
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#FEF3C7] text-[#92400E] border border-[#F59E0B]/60">
                   {allLevelsCompleted
                     ? `Diplômé ${totalLevels}/${totalLevels} ✓`
                     : `Parcours ${completedCount}/${totalLevels}`}
                 </span>
               </div>
-              <h1 className="text-sm sm:text-base font-extrabold text-[#0F172A] truncate">
+              <h1 className="text-xs sm:text-sm font-extrabold text-[#0F172A] truncate leading-tight mt-0.5">
                 Apprendre à créer ses propres musiques de A à Z
               </h1>
             </div>
@@ -308,10 +308,10 @@ export const MusicProfessorMasterclass: React.FC<MusicProfessorMasterclassProps>
               <button
                 type="button"
                 onClick={stopDemo}
-                className="h-8 px-3 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                className="h-7 px-2.5 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
               >
                 <Square className="w-3 h-3 fill-current" />
-                <span>Arrêter l’écoute</span>
+                <span>Stop</span>
               </button>
             )}
             <button
@@ -320,7 +320,7 @@ export const MusicProfessorMasterclass: React.FC<MusicProfessorMasterclassProps>
                 stopDemo();
                 onBackToLevels();
               }}
-              className="h-8 px-3 rounded-lg bg-[#F8FAFC] hover:bg-[#E2E8F0] border border-[#CBD5E1] text-xs font-bold text-[#334155] flex items-center gap-1.5 cursor-pointer"
+              className="h-7 px-2.5 rounded-lg bg-[#F8FAFC] hover:bg-[#E2E8F0] border border-[#CBD5E1] text-[11px] font-bold text-[#334155] flex items-center gap-1 cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Retour aux 36 étapes</span>
@@ -331,48 +331,46 @@ export const MusicProfessorMasterclass: React.FC<MusicProfessorMasterclassProps>
                 stopDemo();
                 onOpenStudio();
               }}
-              className="h-8 px-3 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              className="h-7 px-2.5 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
             >
               <Music className="w-3.5 h-3.5" />
-              <span>Ouvrir le Studio</span>
+              <span>Studio</span>
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
       </header>
 
-      {/* Corps principal : navigation 7 chapitres + contenu interactif */}
-      <main className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-5 py-4 flex flex-col gap-3.5">
-        {/* Bandeau d'accueil du Professeur */}
-        <section className="rounded-2xl bg-gradient-to-r from-[#0F172A] via-[#1E293B] to-[#0F172A] text-white px-4 sm:px-5 py-3.5 shadow-sm flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-1 max-w-3xl">
-            <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#FBBF24]">
-              <Trophy className="w-3.5 h-3.5" />
-              <span>
+      {/* Corps principal : navigation 7 chapitres + contenu interactif scrollable dans l'écran */}
+      <main className="flex-1 min-h-0 w-full max-w-[1440px] mx-auto px-2.5 sm:px-4 py-2 flex flex-col gap-2 overflow-hidden">
+        {/* Bandeau d'accueil compact du Professeur */}
+        <section className="shrink-0 rounded-xl bg-gradient-to-r from-[#0F172A] via-[#1E293B] to-[#0F172A] text-white px-3.5 py-2 shadow-sm flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-[#FBBF24]">
+              <Trophy className="w-3 h-3 shrink-0" />
+              <span className="truncate">
                 {allLevelsCompleted
                   ? 'Bravo pour avoir terminé toute la découverte de KlaSynth !'
                   : 'Bienvenue dans la classe de composition du Professeur'}
               </span>
             </div>
-            <p className="text-xs sm:text-sm text-[#E2E8F0] leading-relaxed">
-              Maintenant que vous connaissez les touches, je deviens votre professeur de musique :
-              voici les vraies règles simples pour démarrer un morceau, maîtriser chaque style de rythme,
-              éviter les pièges de débutant et créer un son qui vous ressemble. Cliquez sur les boutons{' '}
-              <strong className="text-[#FDE68A]">Écouter</strong> pour entendre chaque règle en direct !
+            <p className="text-[11px] sm:text-xs text-[#E2E8F0] leading-snug mt-0.5">
+              Les règles simples pour démarrer un morceau, maîtriser chaque style de rythme, éviter les pièges et trouver votre son — cliquez sur{' '}
+              <strong className="text-[#FDE68A]">Écouter</strong> pour entendre chaque exemple en direct !
             </p>
           </div>
-          <div className="shrink-0 bg-white/10 border border-white/15 rounded-xl px-3 py-2 text-center">
-            <div className="font-mono-tabular text-lg font-extrabold text-[#FBBF24]">
+          <div className="shrink-0 bg-white/10 border border-white/15 rounded-lg px-2.5 py-1 text-center">
+            <div className="font-mono-tabular text-sm font-extrabold text-[#FBBF24] leading-none">
               {visitedCount}/{PROFESSOR_MODULES.length}
             </div>
-            <div className="text-[10px] font-semibold text-[#CBD5E1]">cours consultés</div>
+            <div className="text-[9px] font-semibold text-[#CBD5E1] mt-0.5">cours vus</div>
           </div>
         </section>
 
         {/* Onglets des 7 cours */}
         <nav
           aria-label="Chapitres du professeur de musique"
-          className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5"
+          className="shrink-0 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5"
         >
           {PROFESSOR_MODULES.map((mod) => {
             const active = activeModule === mod.id;
@@ -383,7 +381,7 @@ export const MusicProfessorMasterclass: React.FC<MusicProfessorMasterclassProps>
                 type="button"
                 onClick={() => selectModule(mod.id)}
                 style={active ? { backgroundColor: mod.accentColor, borderColor: mod.accentColor } : undefined}
-                className={`rounded-xl border px-2.5 py-2 text-left transition-all cursor-pointer flex flex-col justify-between gap-1 ${
+                className={`rounded-xl border px-2 py-1.5 text-left transition-all cursor-pointer flex flex-col justify-between gap-0.5 ${
                   active
                     ? 'text-white shadow-sm'
                     : 'bg-white hover:bg-[#F8FAFC] border-[#CBD5E1] text-[#1E293B]'
@@ -391,22 +389,22 @@ export const MusicProfessorMasterclass: React.FC<MusicProfessorMasterclassProps>
               >
                 <div className="flex items-center justify-between gap-1">
                   <span
-                    className={`font-mono-tabular text-[10px] font-extrabold px-1.5 py-0.5 rounded ${
+                    className={`font-mono-tabular text-[9px] font-extrabold px-1.5 py-0.5 rounded ${
                       active ? 'bg-white/20 text-white' : 'bg-[#E2E8F0] text-[#475569]'
                     }`}
                   >
                     Cours {mod.number}
                   </span>
-                  {seen && !active && <CheckCircle2 className="w-3.5 h-3.5 text-[#16A34A]" />}
+                  {seen && !active && <CheckCircle2 className="w-3 h-3 text-[#16A34A]" />}
                 </div>
-                <span className="text-xs font-extrabold leading-tight">{mod.shortTitle}</span>
+                <span className="text-[11px] font-extrabold leading-tight truncate">{mod.shortTitle}</span>
               </button>
             );
           })}
         </nav>
 
-        {/* Carte du cours actif */}
-        <section className="rounded-2xl bg-white border border-[#CBD5E1] p-4 sm:p-5 shadow-xs space-y-4">
+        {/* Carte du cours actif : défilement fluide à l'intérieur sans dépasser l'écran */}
+        <section className="flex-1 min-h-0 overflow-y-auto rounded-2xl bg-white border border-[#CBD5E1] p-3.5 sm:p-4 shadow-xs space-y-3.5">
           <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[#E2E8F0]">
             <div>
               <div
