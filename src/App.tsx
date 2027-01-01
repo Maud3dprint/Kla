@@ -72,6 +72,7 @@ import { SequencerFxDeck } from './components/SequencerFxDeck';
 import { PerformanceKeyboardDeck } from './components/PerformanceKeyboardDeck';
 import { MidiEditorView } from './components/MidiEditorView';
 import { KeyboardGuideModal } from './components/KeyboardGuideModal';
+import { PresetGroovesModal } from './components/PresetGroovesModal';
 import { OnboardingTour, TOUR_STORAGE_KEY } from './components/OnboardingTour';
 import { AudioOutputModal } from './components/AudioOutputModal';
 import { InstrumentLibraryModal } from './components/InstrumentLibraryModal';
@@ -4448,8 +4449,17 @@ export default function App() {
         return;
       }
 
-      // Touches 1 à 6 -> sélectionne l'un des 6 instruments rapides
-      const slotIdx = (SLOT_CODES as readonly string[]).indexOf(code);
+      // Touches 1 à 6 (rangée du haut ou pavé numérique) -> sélectionne l'un des 6 instruments rapides
+      const numpadSlotIdx =
+        code.startsWith('Numpad') && code.length === 7
+          ? Number(code.slice(6)) - 1
+          : -1;
+      const slotIdx =
+        (SLOT_CODES as readonly string[]).indexOf(code) !== -1
+          ? (SLOT_CODES as readonly string[]).indexOf(code)
+          : numpadSlotIdx >= 0 && numpadSlotIdx <= 5
+            ? numpadSlotIdx
+            : -1;
       if (slotIdx !== -1) {
         e.preventDefault();
         void audioEngine.ensureStarted();
@@ -4468,26 +4478,26 @@ export default function App() {
         return;
       }
 
-      // Rangée du haut (7, 8, 9, 0, -, =, `) : tous les menus & fenêtres
-      if (code === 'Digit7') {
+      // Rangée du haut ou pavé numérique (7, 8, 9, 0, -, =, `) : tous les menus & fenêtres
+      if (code === 'Digit7' || code === 'Numpad7') {
         e.preventDefault();
         closeAllOverlays();
         setLibrarySlotTarget(activeSlotIndexRef.current);
         return;
       }
-      if (code === 'Digit8') {
+      if (code === 'Digit8' || code === 'Numpad8') {
         e.preventDefault();
         closeAllOverlays();
         setPresetMenuOpen(true);
         return;
       }
-      if (code === 'Digit9') {
+      if (code === 'Digit9' || code === 'Numpad9') {
         e.preventDefault();
         closeAllOverlays();
         setSongsModalOpen(true);
         return;
       }
-      if (code === 'Digit0') {
+      if (code === 'Digit0' || code === 'Numpad0') {
         e.preventDefault();
         closeAllOverlays();
         setMixerOpen(true);
@@ -5241,7 +5251,6 @@ export default function App() {
           activeDisplay={activeDisplay}
           presetMenuOpen={presetMenuOpen}
           onSetPresetMenuOpen={setPresetMenuOpen}
-          onLoadPreset={handleLoadPreset}
           onOpenSongsExport={() => setSongsModalOpen(true)}
           onOpenMixer={() => setMixerOpen(true)}
           onOpenSampleStudio={() => setSampleStudioOpen(true)}
@@ -5495,7 +5504,13 @@ export default function App() {
                     setOctaveShift((prev) => Math.max(-1, Math.min(1, prev + delta)))
                   }
                   arpMode={arpMode}
-                  onChangeArpMode={setArpMode}
+                  onChangeArpMode={(mode) => {
+                    setArpMode(mode);
+                    const info = ARP_MODES.find((m) => m.id === mode);
+                    if (info) {
+                      flashDisplay(`Accords : ${info.label}`, info.hint);
+                    }
+                  }}
                   samplerPlaybackRate={samplerPlaybackRate}
                   onChangeSamplerPlaybackRate={setSamplerPlaybackRate}
                   customSamples={customSamples}
@@ -5558,6 +5573,12 @@ export default function App() {
       </div>
     </div>
       )}
+
+      <PresetGroovesModal
+        open={presetMenuOpen}
+        onClose={() => setPresetMenuOpen(false)}
+        onLoadPreset={handleLoadPreset}
+      />
 
       <InstrumentLibraryModal
         open={librarySlotTarget !== null}

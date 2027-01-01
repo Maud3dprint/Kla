@@ -26,7 +26,6 @@ import { audioEngine } from '../audio/AudioEngine';
 import {
   formatScaleDisplayName,
   getContrastText,
-  PRESET_GROOVES,
   SCALES,
 } from '../data/musicTheory';
 import {
@@ -34,7 +33,6 @@ import {
   AppViewMode,
   KeyboardLayout,
   NoteNotation,
-  PresetGroove,
   ScaleDefinition,
 } from '../types/music';
 import { getKeyLabel } from '../utils/keyboardMap';
@@ -59,7 +57,6 @@ interface TopTransportDeckProps {
   activeDisplay: ActiveDisplayInfo;
   presetMenuOpen: boolean;
   onSetPresetMenuOpen: (open: boolean) => void;
-  onLoadPreset: (preset: PresetGroove) => void;
   onOpenSongsExport: () => void;
   onOpenMixer: () => void;
   onOpenSampleStudio: () => void;
@@ -98,7 +95,6 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
   activeDisplay,
   presetMenuOpen,
   onSetPresetMenuOpen,
-  onLoadPreset,
   onOpenSongsExport,
   onOpenMixer,
   onOpenSampleStudio,
@@ -117,12 +113,8 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
   onToggleDesktopSidebar,
   customSampleCount,
 }) => {
-  const [presetCursor, setPresetCursor] = useState(0);
-  const [presetAnchor, setPresetAnchor] = useState<{ left: number; top: number } | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  const presetBtnRef = useRef<HTMLButtonElement | null>(null);
   const contrastText = getContrastText(activeColor);
 
   const canFullscreen =
@@ -170,74 +162,6 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
   const kTab = getKeyLabel('Tab', keyboardLayout);
   const kMinus = getKeyLabel('Minus', keyboardLayout);
   const kBackquote = getKeyLabel('Backquote', keyboardLayout);
-
-  useEffect(() => {
-    if (!presetMenuOpen) return;
-    setPresetCursor(0);
-    if (presetBtnRef.current) {
-      const rect = presetBtnRef.current.getBoundingClientRect();
-      const left = Math.max(8, Math.min(rect.left, window.innerWidth - 296));
-      const top = Math.min(rect.bottom + 6, window.innerHeight - 240);
-      setPresetAnchor({ left, top });
-    }
-
-    const handlePointerDown = (e: MouseEvent) => {
-      if (
-        menuRef.current &&
-        !menuRef.current.contains(e.target as Node) &&
-        presetBtnRef.current &&
-        !presetBtnRef.current.contains(e.target as Node)
-      ) {
-        onSetPresetMenuOpen(false);
-      }
-    };
-    window.addEventListener('mousedown', handlePointerDown);
-    return () => window.removeEventListener('mousedown', handlePointerDown);
-  }, [presetMenuOpen, onSetPresetMenuOpen]);
-
-  // Navigation 100% clavier dans le menu Rythmes tout prêts
-  useEffect(() => {
-    if (!presetMenuOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const code = e.code;
-
-      if (code === 'Escape' || code === 'Digit8') {
-        e.preventDefault();
-        onSetPresetMenuOpen(false);
-        return;
-      }
-      if (code === 'ArrowDown') {
-        e.preventDefault();
-        setPresetCursor((prev) => (prev + 1) % PRESET_GROOVES.length);
-        return;
-      }
-      if (code === 'ArrowUp') {
-        e.preventDefault();
-        setPresetCursor((prev) => (prev - 1 + PRESET_GROOVES.length) % PRESET_GROOVES.length);
-        return;
-      }
-      if (code === 'Enter' || code === 'Space') {
-        e.preventDefault();
-        const chosen = PRESET_GROOVES[presetCursor];
-        if (chosen) {
-          onLoadPreset(chosen);
-          onSetPresetMenuOpen(false);
-        }
-        return;
-      }
-      if (code.startsWith('Digit')) {
-        const num = Number(code.replace('Digit', ''));
-        if (num >= 1 && num <= PRESET_GROOVES.length) {
-          e.preventDefault();
-          onLoadPreset(PRESET_GROOVES[num - 1]);
-          onSetPresetMenuOpen(false);
-        }
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [presetMenuOpen, presetCursor, onLoadPreset, onSetPresetMenuOpen]);
 
   useEffect(() => {
     let rafId = 0;
@@ -350,7 +274,7 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
             <Grid2x2 className="w-3.5 h-3.5 [@media(max-height:540px)]:w-3 [@media(max-height:540px)]:h-3" />
             <span>MIDI</span>
             <kbd
-              className={`font-mono-tabular text-[9px] font-bold px-1 rounded hidden 2xl:inline landscape-hide ${
+              className={`font-mono-tabular text-[9px] font-bold px-1 rounded hidden min-[1720px]:inline landscape-hide ${
                 viewMode === 'midi' ? 'bg-white/20 text-white' : 'bg-[#EFF3F7] text-[#334155]'
               }`}
             >
@@ -368,7 +292,7 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
           }}
           aria-label="Choisir la gamme"
           title="Changer la gamme : touches O (précédente) et P (suivante)"
-          className="h-8 [@media(max-height:540px)]:h-6 bg-[#EFF3F7] hover:bg-[#E2EAF2] border border-[#BDCAD7] focus:border-[#17212E] focus:outline-none rounded-md px-1 text-[11px] [@media(max-height:540px)]:text-[10px] font-semibold text-[#17212E] cursor-pointer max-w-[92px] sm:max-w-[112px] 2xl:max-w-[138px] [@media(max-height:540px)]:max-w-[86px] truncate"
+          className="h-8 [@media(max-height:540px)]:h-6 bg-[#EFF3F7] hover:bg-[#E2EAF2] border border-[#BDCAD7] focus:border-[#17212E] focus:outline-none rounded-md px-1 text-[11px] [@media(max-height:540px)]:text-[10px] font-semibold text-[#17212E] cursor-pointer max-w-[92px] sm:max-w-[106px] 2xl:max-w-[116px] [@media(max-height:540px)]:max-w-[86px] truncate"
         >
           {SCALES.map((s) => (
             <option key={s.id} value={s.id} className="bg-[#EFF3F7] text-[#17212E]">
@@ -378,94 +302,35 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
         </select>
 
         {/* Charger un rythme tout prêt (touche 8) */}
-        <div className="relative shrink-0">
-          <button
-            ref={presetBtnRef}
-            type="button"
-            onClick={() => onSetPresetMenuOpen(!presetMenuOpen)}
-            title="Charger un rythme tout prêt (touche 8, puis ↑↓ et Entrée)"
-            className={`flex items-center gap-0.5 sm:gap-1 h-8 [@media(max-height:540px)]:h-6 px-1.5 rounded-md border text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              presetMenuOpen
-                ? 'bg-[#17212E] border-[#17212E] text-white'
-                : 'bg-[#EFF3F7] hover:bg-[#DFE7EF] border-[#BDCAD7] text-[#17212E]'
+        <button
+          type="button"
+          onClick={() => onSetPresetMenuOpen(!presetMenuOpen)}
+          title="Choisir parmi 8 rythmes prêts à jouer (touche 8)"
+          className={`flex items-center gap-0.5 sm:gap-1 h-8 [@media(max-height:540px)]:h-6 px-1.5 rounded-md border text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            presetMenuOpen
+              ? 'bg-[#17212E] border-[#17212E] text-white'
+              : 'bg-[#EFF3F7] hover:bg-[#DFE7EF] border-[#BDCAD7] text-[#17212E]'
+          }`}
+        >
+          <Disc3
+            className="w-3.5 h-3.5 [@media(max-height:540px)]:w-3 [@media(max-height:540px)]:h-3"
+            style={{
+              color: presetMenuOpen
+                ? '#FFFFFF'
+                : contrastText === '#17212E'
+                  ? '#B45309'
+                  : activeColor,
+            }}
+          />
+          <span className="hidden 2xl:inline landscape-hide">Rythmes</span>
+          <kbd
+            className={`mobile-hide-kbd font-mono-tabular text-[9px] font-bold px-1 rounded ${
+              presetMenuOpen ? 'bg-white/20 text-white' : 'bg-[#D8E0E8] text-[#334155]'
             }`}
           >
-            <Disc3
-              className="w-3.5 h-3.5 [@media(max-height:540px)]:w-3 [@media(max-height:540px)]:h-3"
-              style={{
-                color: presetMenuOpen
-                  ? '#FFFFFF'
-                  : contrastText === '#17212E'
-                    ? '#B45309'
-                    : activeColor,
-              }}
-            />
-            <span className="hidden 2xl:inline landscape-hide">Rythmes</span>
-            <kbd
-              className={`mobile-hide-kbd font-mono-tabular text-[9px] font-bold px-1 rounded ${
-                presetMenuOpen ? 'bg-white/20 text-white' : 'bg-[#D8E0E8] text-[#334155]'
-              }`}
-            >
-              8
-            </kbd>
-          </button>
-
-          {presetMenuOpen && (
-            <div
-              ref={menuRef}
-              style={
-                presetAnchor
-                  ? { left: presetAnchor.left, top: presetAnchor.top }
-                  : { left: 8, top: 44 }
-              }
-              className="fixed z-50 w-72 max-h-[75dvh] overflow-y-auto rounded-xl bg-[#E6ECF2] border border-[#BDCAD7] shadow-xl p-1.5"
-            >
-              <div className="px-2.5 py-1.5 text-[11px] font-semibold text-[#475569] border-b border-[#C2CFD9] flex items-center justify-between gap-2">
-                <span>Rythmes prêts à jouer</span>
-                <span className="font-mono-tabular text-[10px] text-[#334155]">↑↓ · Entrée · Échap</span>
-              </div>
-              <div className="mt-1 space-y-0.5">
-                {PRESET_GROOVES.map((preset, idx) => {
-                  const isFocused = idx === presetCursor;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onMouseEnter={() => setPresetCursor(idx)}
-                      onClick={() => {
-                        onLoadPreset(preset);
-                        onSetPresetMenuOpen(false);
-                      }}
-                      className={`w-full text-left px-2.5 py-1.5 rounded-lg transition-colors flex items-center justify-between gap-2 cursor-pointer ${
-                        isFocused
-                          ? 'bg-[#17212E] text-white'
-                          : 'hover:bg-[#DCE4ED] text-[#17212E]'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2 min-w-0">
-                        <kbd
-                          className={`font-mono-tabular text-[10px] font-bold w-4 h-4 rounded flex items-center justify-center shrink-0 ${
-                            isFocused ? 'bg-white/20 text-white' : 'bg-[#D8E0E8] text-[#334155]'
-                          }`}
-                        >
-                          {idx + 1}
-                        </kbd>
-                        <span className="text-xs font-semibold truncate">{preset.name}</span>
-                      </span>
-                      <span
-                        className={`text-[11px] font-mono-tabular font-medium shrink-0 ${
-                          isFocused ? 'text-white/80' : 'text-[#475569]'
-                        }`}
-                      >
-                        {preset.bpm} BPM
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
+            8
+          </kbd>
+        </button>
         </div>
 
         {/* Groupe Studio : WAV, Mixeur, Bruitages (cible tutoriel) */}
@@ -524,7 +389,7 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
         type="button"
         onClick={onOpenAudioOutput}
         title="Sortie Son & Dépannage PC (Mode Compatible YouTube / choix des haut-parleurs)"
-        className="flex-1 min-w-[78px] max-w-[220px] h-8 [@media(max-height:540px)]:h-6 bg-[#D2DCE6] hover:bg-[#C6D4E2] border rounded-lg px-1.5 flex items-center justify-between gap-1 overflow-hidden transition-colors duration-200 cursor-pointer text-left"
+        className="flex-1 min-w-[54px] max-w-[164px] h-8 [@media(max-height:540px)]:h-6 bg-[#D2DCE6] hover:bg-[#C6D4E2] border rounded-lg px-1.5 flex items-center justify-between gap-1 overflow-hidden transition-colors duration-200 cursor-pointer text-left"
         style={{ borderColor: activeColor }}
       >
         <div className="flex items-center gap-1 min-w-0 truncate">
@@ -582,7 +447,7 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
           )}
           <span className="hidden md:inline landscape-hide">{isPlaying ? 'Pause' : 'Lecture'}</span>
           <kbd
-            className={`mobile-hide-kbd font-mono-tabular text-[9px] font-bold px-1 rounded hidden 2xl:inline ${
+            className={`mobile-hide-kbd font-mono-tabular text-[9px] font-bold px-1 rounded hidden min-[1720px]:inline ${
               isPlaying ? 'bg-white/20 text-white' : 'bg-[#D8E0E8] text-[#334155]'
             }`}
           >
@@ -605,7 +470,7 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
           />
           <span className="hidden lg:inline landscape-hide">{isRecording ? 'Enreg.' : 'Rec'}</span>
           <kbd
-            className={`mobile-hide-kbd font-mono-tabular text-[9px] font-bold px-1 rounded hidden 2xl:inline ${
+            className={`mobile-hide-kbd font-mono-tabular text-[9px] font-bold px-1 rounded hidden min-[1720px]:inline ${
               isRecording ? 'bg-white/20 text-white' : 'bg-[#D8E0E8] text-[#334155]'
             }`}
           >
@@ -649,9 +514,9 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
           title={`Basculer QWERTY ↔ AZERTY (touche ${kBackquote})`}
           className="flex items-center gap-0.5 h-8 [@media(max-height:540px)]:h-6 px-1.5 rounded-md bg-[#EFF3F7] hover:bg-[#DFE7EF] border border-[#BDCAD7] text-[10px] font-mono-tabular font-bold text-[#17212E] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
-          <Keyboard className="w-3.5 h-3.5 text-[#475569] hidden 2xl:block landscape-hide" />
-          <span className="hidden 2xl:inline landscape-hide">{keyboardLayout.toUpperCase()}</span>
-          <span className="2xl:hidden">
+          <Keyboard className="w-3.5 h-3.5 text-[#475569] hidden min-[1720px]:block landscape-hide" />
+          <span className="hidden min-[1720px]:inline landscape-hide">{keyboardLayout.toUpperCase()}</span>
+          <span className="min-[1720px]:hidden">
             {keyboardLayout === 'qwerty' ? 'QW' : 'AZ'}
           </span>
         </button>
