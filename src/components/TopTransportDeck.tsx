@@ -247,44 +247,63 @@ export const TopTransportDeck: React.FC<TopTransportDeckProps> = ({
         ? '#17212E'
         : activeColor;
 
-    const draw = () => {
+    let lastDrawAt = 0;
+    let drewFlatSilence = false;
+
+    const draw = (ts: number) => {
+      rafId = requestAnimationFrame(draw);
+      // Throttle to ~22 FPS (45ms) so oscilloscope painting never competes with audio scheduling
+      if (ts - lastDrawAt < 45) return;
+      lastDrawAt = ts;
+
       const canvas = canvasRef.current;
-      if (canvas) {
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          const w = canvas.width;
-          const h = canvas.height;
-          ctx.clearRect(0, 0, w, h);
+      if (!canvas) return;
+      const values = audioEngine.getWaveformValues();
 
-          ctx.strokeStyle = 'rgba(23, 33, 46, 0.14)';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(0, h / 2);
-          ctx.lineTo(w, h / 2);
-          ctx.stroke();
-
-          const values = audioEngine.getWaveformValues();
-          ctx.strokeStyle = waveColor;
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-
-          if (values && values.length > 0) {
-            const slice = w / (values.length - 1);
-            for (let i = 0; i < values.length; i++) {
-              const v = values[i];
-              const y = h / 2 - Math.max(-1, Math.min(1, v * 2.2)) * (h * 0.42);
-              const x = i * slice;
-              if (i === 0) ctx.moveTo(x, y);
-              else ctx.lineTo(x, y);
-            }
-          } else {
-            ctx.moveTo(0, h / 2);
-            ctx.lineTo(w, h / 2);
+      // Detect silence so we avoid redrawing an identical flat line when stopped
+      let isSilent = true;
+      if (values && values.length > 0) {
+        for (let i = 0; i < values.length; i += 4) {
+          if (Math.abs(values[i]) > 0.0015) {
+            isSilent = false;
+            break;
           }
-          ctx.stroke();
         }
       }
-      rafId = requestAnimationFrame(draw);
+      if (isSilent && drewFlatSilence) return;
+      drewFlatSilence = isSilent;
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      ctx.strokeStyle = 'rgba(23, 33, 46, 0.14)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, h / 2);
+      ctx.lineTo(w, h / 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = waveColor;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+
+      if (!isSilent && values && values.length > 0) {
+        const slice = w / (values.length - 1);
+        for (let i = 0; i < values.length; i++) {
+          const v = values[i];
+          const y = h / 2 - Math.max(-1, Math.min(1, v * 2.2)) * (h * 0.42);
+          const x = i * slice;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+      } else {
+        ctx.moveTo(0, h / 2);
+        ctx.lineTo(w, h / 2);
+      }
+      ctx.stroke();
     };
     rafId = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(rafId);

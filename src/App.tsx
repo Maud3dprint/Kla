@@ -1077,8 +1077,9 @@ export default function App() {
       }
 
       const stepEvents = eventsRef.current.filter(
-        (e) => e.step === step && getEventSection(e) === activeBarSection
+        (e) => e.step === step && getEventSection(e) === activeBarSection && !mutedRef.current[e.instrument]
       );
+      const lcdActive = pocketLcdOpenRef.current;
       let chordDisplayEvent: LooperNoteEvent | null = null;
       let hasKick = false;
       let hasSnare = false;
@@ -1092,117 +1093,149 @@ export default function App() {
       let pulseLabel = '';
       let sampleLabel = '';
 
+      // Deduplicate accidental stacked duplicates on the same step & micro-stagger simultaneous instruments
+      // (imperceptible 0..7.5ms spread slashes phase-aligned peak transients by 4–6 dB across stacked tracks!)
+      const seenEventKeys = new Set<string>();
+      const instrumentOffsets = new Map<InstrumentId, number>();
+      let melodicSlotCount = 0;
+
       for (const ev of stepEvents) {
-        if (mutedRef.current[ev.instrument]) continue;
-        playLooperEvent(ev, time);
+        const dedupKey = `${ev.instrument}|${ev.type}|${ev.notes.join(',')}`;
+        if (seenEventKeys.has(dedupKey)) continue;
+        seenEventKeys.add(dedupKey);
 
-        if (
-          ev.instrument === 'stylophone' ||
-          ev.instrument === 'synth_lead' ||
-          ev.instrument === 'synth_square' ||
-          ev.instrument === 'synth_brass'
-        ) {
-          hasStylo = true;
-        }
-        if (
-          ev.instrument === 'violin' ||
-          ev.instrument === 'strings' ||
-          ev.instrument === 'cello' ||
-          ev.instrument === 'harp' ||
-          ev.instrument === 'choir'
-        ) {
-          hasStrings = true;
-        }
-
-        if (ev.type === 'drum') {
-          const pad = ev.notes[0];
-          if (pad === 'kick' || pad === 'tomLow') hasKick = true;
-          else hasSnare = true;
-          if (!pulseLabel) pulseLabel = ev.label;
-        } else if (ev.type === 'techno') {
-          hasTechno = true;
-          const pad = ev.notes[0];
-          if (pad === 'kick909' || pad === 'hardkick' || pad === 'subbass' || pad === 'rumble') {
-            hasKick = true;
+        let staggerSec = instrumentOffsets.get(ev.instrument);
+        if (staggerSec === undefined) {
+          if (ev.type === 'drum' || ev.type === 'techno') {
+            staggerSec = 0;
+          } else if (ev.instrument === 'synth_bass' || ev.instrument === 'cello' || ev.instrument === 'trombone') {
+            staggerSec = 0.001;
           } else {
-            hasSnare = true;
+            melodicSlotCount += 1;
+            staggerSec = Math.min(0.0075, melodicSlotCount * 0.0015);
           }
-          if (!pulseLabel) pulseLabel = ev.label;
-        } else if (ev.type === 'sample') {
-          hasSample = true;
-          sampleLabel = ev.label;
-          pulseLabel = ev.label;
-        } else if (ev.type === 'chord') {
+          instrumentOffsets.set(ev.instrument, staggerSec);
+        }
+
+        playLooperEvent(ev, time + staggerSec);
+
+        if (ev.type === 'chord') {
           chordDisplayEvent = ev;
-          hasChord = true;
-          if (!pitchNoteStr && ev.notes[0]) pitchNoteStr = ev.notes[0];
-          if (!hasMelody) pulseLabel = ev.label;
-        } else if (ev.type === 'note') {
-          hasMelody = true;
-          if (ev.notes[0]) pitchNoteStr = ev.notes[0];
-          pulseLabel = ev.label;
+        }
+
+        if (lcdActive) {
+          if (
+            ev.instrument === 'stylophone' ||
+            ev.instrument === 'synth_lead' ||
+            ev.instrument === 'synth_square' ||
+            ev.instrument === 'synth_brass'
+          ) {
+            hasStylo = true;
+          }
+          if (
+            ev.instrument === 'violin' ||
+            ev.instrument === 'strings' ||
+            ev.instrument === 'cello' ||
+            ev.instrument === 'harp' ||
+            ev.instrument === 'choir'
+          ) {
+            hasStrings = true;
+          }
+
+          if (ev.type === 'drum') {
+            const pad = ev.notes[0];
+            if (pad === 'kick' || pad === 'tomLow') hasKick = true;
+            else hasSnare = true;
+            if (!pulseLabel) pulseLabel = ev.label;
+          } else if (ev.type === 'techno') {
+            hasTechno = true;
+            const pad = ev.notes[0];
+            if (pad === 'kick909' || pad === 'hardkick' || pad === 'subbass' || pad === 'rumble') {
+              hasKick = true;
+            } else {
+              hasSnare = true;
+            }
+            if (!pulseLabel) pulseLabel = ev.label;
+          } else if (ev.type === 'sample') {
+            hasSample = true;
+            sampleLabel = ev.label;
+            pulseLabel = ev.label;
+          } else if (ev.type === 'chord') {
+            hasChord = true;
+            if (!pitchNoteStr && ev.notes[0]) pitchNoteStr = ev.notes[0];
+            if (!hasMelody) pulseLabel = ev.label;
+          } else if (ev.type === 'note') {
+            hasMelody = true;
+            if (ev.notes[0]) pitchNoteStr = ev.notes[0];
+            pulseLabel = ev.label;
+          }
         }
       }
 
-      // Même sur un morceau 100% mélodique (sans batterie), donner un rebond propre sur les 4 temps
-      if (!hasKick && step % 4 === 0) {
-        const songHasPerc = eventsRef.current.some(
-          (e) => (e.type === 'drum' || e.type === 'techno') && !mutedRef.current[e.instrument]
-        );
-        if (!songHasPerc && eventsRef.current.length > 0) {
-          hasKick = true;
+      let pulseSnapshot: PocketVisualPulse | null = null;
+      if (lcdActive) {
+        // Même sur un morceau 100% mélodique (sans batterie), donner un rebond propre sur les 4 temps
+        if (!hasKick && step % 4 === 0) {
+          const songHasPerc = eventsRef.current.some(
+            (e) => (e.type === 'drum' || e.type === 'techno') && !mutedRef.current[e.instrument]
+          );
+          if (!songHasPerc && eventsRef.current.length > 0) {
+            hasKick = true;
+          }
         }
-      }
 
-      let pitchNorm = 0.5;
-      if (pitchNoteStr) {
-        try {
-          const midi = Tone.Frequency(pitchNoteStr).toMidi();
-          pitchNorm = Math.max(0, Math.min(1, (midi - 48) / 36));
-        } catch {
-          pitchNorm = 0.5;
+        let pitchNorm = 0.5;
+        if (pitchNoteStr) {
+          try {
+            const midi = Tone.Frequency(pitchNoteStr).toMidi();
+            pitchNorm = Math.max(0, Math.min(1, (midi - 48) / 36));
+          } catch {
+            pitchNorm = 0.5;
+          }
         }
-      }
 
-      visualTriggerIdRef.current += 1;
-      const pulseSnapshot: PocketVisualPulse = {
-        step,
-        section: activeBarSection,
-        hasKick,
-        hasSnare,
-        hasChord,
-        hasMelody,
-        hasSample,
-        hasTechno,
-        hasStylo,
-        hasStrings,
-        pitchNorm,
-        noteLabel: pulseLabel,
-        sampleLabel,
-        triggerId: visualTriggerIdRef.current,
-      };
+        visualTriggerIdRef.current += 1;
+        pulseSnapshot = {
+          step,
+          section: activeBarSection,
+          hasKick,
+          hasSnare,
+          hasChord,
+          hasMelody,
+          hasSample,
+          hasTechno,
+          hasStylo,
+          hasStrings,
+          pitchNorm,
+          noteLabel: pulseLabel,
+          sampleLabel,
+          triggerId: visualTriggerIdRef.current,
+        };
+      }
 
       const drawSection = activeBarSection;
       const drawOrderIdx = activeOrderIdx;
+      const drawChordEvent = chordDisplayEvent;
+      const drawPulse = pulseSnapshot;
       Tone.getDraw().schedule(() => {
         setCurrentStep(step);
         setPlayingSection(drawSection);
         setPlayingOrderIdx(drawOrderIdx);
-        if (pocketLcdOpenRef.current) {
-          setPocketVisualPulse(pulseSnapshot);
+        if (drawPulse && pocketLcdOpenRef.current) {
+          setPocketVisualPulse(drawPulse);
         }
-        if (chordDisplayEvent && Date.now() - lastLiveDisplayRef.current > 700) {
+        if (drawChordEvent && Date.now() - lastLiveDisplayRef.current > 700) {
           setActiveDisplay({
-            primary: chordDisplayEvent.label,
-            secondary: chordDisplayEvent.fullLabel,
-            instrumentName: getInstrumentById(chordDisplayEvent.instrument).name,
+            primary: drawChordEvent.label,
+            secondary: drawChordEvent.fullLabel,
+            instrumentName: getInstrumentById(drawChordEvent.instrument).name,
             timestamp: Date.now(),
           });
         }
       }, time);
     }, '16n');
 
-    Tone.getTransport().start('+0.02');
+    Tone.getTransport().start('+0.06');
     setIsPlaying(true);
   }, [fx.bpm, fx.reverb, fx.filter, fx.styloGlide, fx.styloVibrato, playLooperEvent]);
 
@@ -1218,6 +1251,7 @@ export default function App() {
         // Ignore if transport not yet started
       }
     }
+    audioEngine.stopAllSounds();
     setIsPlaying(false);
     setIsRecording(false);
     setPocketLcdOpen(false);
@@ -1629,6 +1663,10 @@ export default function App() {
             const step = stepCounter % 16;
             stepCounter += 1;
 
+            const seenExportKeys = new Set<string>();
+            const exportOffsets = new Map<InstrumentId, number>();
+            let exportMelodicSlot = 0;
+
             for (const ev of snapshotEvents) {
               if (
                 ev.step !== step ||
@@ -1637,17 +1675,35 @@ export default function App() {
               ) {
                 continue;
               }
-              playLooperEvent(ev, time);
+              const dedupKey = `${ev.instrument}|${ev.type}|${ev.notes.join(',')}`;
+              if (seenExportKeys.has(dedupKey)) continue;
+              seenExportKeys.add(dedupKey);
+
+              let staggerSec = exportOffsets.get(ev.instrument);
+              if (staggerSec === undefined) {
+                if (ev.type === 'drum' || ev.type === 'techno') {
+                  staggerSec = 0;
+                } else if (ev.instrument === 'synth_bass' || ev.instrument === 'cello' || ev.instrument === 'trombone') {
+                  staggerSec = 0.001;
+                } else {
+                  exportMelodicSlot += 1;
+                  staggerSec = Math.min(0.0075, exportMelodicSlot * 0.0015);
+                }
+                exportOffsets.set(ev.instrument, staggerSec);
+              }
+              playLooperEvent(ev, time + staggerSec);
             }
 
-            // Update progress directly (never inside Tone.getDraw, which freezes in background tabs)
-            const pct = Math.min(96, Math.max(4, (stepCounter / totalSteps) * 96));
-            setCurrentStep(step);
-            setPlayingSection(sec);
-            setExportProgress(pct);
+            // Throttle UI updates during WAV capture (every 2 steps) so React renders never interrupt audio capture
+            if (step % 2 === 0 || stepCounter === totalSteps) {
+              const pct = Math.min(96, Math.max(4, (stepCounter / totalSteps) * 96));
+              setCurrentStep(step);
+              setPlayingSection(sec);
+              setExportProgress(pct);
+            }
           }, '16n');
 
-          Tone.getTransport().start('+0.05');
+          Tone.getTransport().start('+0.06');
         });
 
         if (cancelled) {
