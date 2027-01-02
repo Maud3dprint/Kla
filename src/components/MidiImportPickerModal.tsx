@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Music, Sparkles, X } from 'lucide-react';
+import { Check, Music, Sparkles, Volume2, X } from 'lucide-react';
+import { audioEngine } from '../audio/AudioEngine';
 import {
   getInstrumentById,
   INSTRUMENT_CATEGORIES,
@@ -25,12 +26,28 @@ export const MidiImportPickerModal: React.FC<MidiImportPickerModalProps> = ({
   useEffect(() => {
     if (!preview) return;
     const initial: Record<string, InstrumentId> = {};
+    const toPreload = new Set<InstrumentId>();
     preview.tracks.forEach((t) => {
       initial[t.trackKey] = t.suggestedInstrument;
+      toPreload.add(t.suggestedInstrument);
     });
     setMapping(initial);
     setAllInstrument('');
+    audioEngine.preloadInstruments(Array.from(toPreload));
   }, [preview]);
+
+  const previewInstrumentSound = (instId: InstrumentId) => {
+    void audioEngine.ensureStarted().then(() => {
+      audioEngine.preloadInstruments([instId]);
+      if (instId === 'drums') {
+        audioEngine.triggerDrum('kick');
+      } else if (instId === 'techno_kick') {
+        audioEngine.triggerTechno('kick909');
+      } else {
+        audioEngine.triggerNote(instId, 'C4', '4n', undefined, 0.82, true);
+      }
+    });
+  };
 
   useEffect(() => {
     if (!preview) return;
@@ -50,6 +67,7 @@ export const MidiImportPickerModal: React.FC<MidiImportPickerModalProps> = ({
 
   const handleApplyAllMelodic = (instId: InstrumentId) => {
     setAllInstrument(instId);
+    audioEngine.preloadInstruments([instId]);
     setMapping((prev) => {
       const next = { ...prev };
       preview.tracks.forEach((t) => {
@@ -152,33 +170,46 @@ export const MidiImportPickerModal: React.FC<MidiImportPickerModalProps> = ({
                     </div>
                   </div>
 
-                  <select
-                    value={chosenId}
-                    onChange={(e) =>
-                      setMapping((prev) => ({
-                        ...prev,
-                        [track.trackKey]: e.target.value as InstrumentId,
-                      }))
-                    }
-                    aria-label={`Instrument pour ${track.trackLabel}`}
-                    className="h-8 px-2.5 rounded-lg bg-[#252C36] border border-[#435164] text-xs font-bold text-[#E6EDF5] cursor-pointer max-w-[200px]"
-                  >
-                    {INSTRUMENT_CATEGORIES.map((cat) => {
-                      const items = INSTRUMENTS.filter(
-                        (i) => i.category === cat.id && i.id !== 'sampler'
-                      );
-                      if (items.length === 0) return null;
-                      return (
-                        <optgroup key={cat.id} label={cat.label}>
-                          {items.map((inst) => (
-                            <option key={inst.id} value={inst.id}>
-                              {inst.name}
-                            </option>
-                          ))}
-                        </optgroup>
-                      );
-                    })}
-                  </select>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => previewInstrumentSound(chosenId)}
+                      title={`Écouter le son de ${chosenCfg.name}`}
+                      aria-label={`Écouter ${chosenCfg.name}`}
+                      className="w-8 h-8 rounded-lg bg-[#252C36] hover:bg-[#323C4B] border border-[#435164] flex items-center justify-center text-[#FFE0B2] cursor-pointer shrink-0"
+                    >
+                      <Volume2 className="w-3.5 h-3.5" />
+                    </button>
+                    <select
+                      value={chosenId}
+                      onChange={(e) => {
+                        const nextId = e.target.value as InstrumentId;
+                        audioEngine.preloadInstruments([nextId]);
+                        setMapping((prev) => ({
+                          ...prev,
+                          [track.trackKey]: nextId,
+                        }));
+                      }}
+                      aria-label={`Instrument pour ${track.trackLabel}`}
+                      className="h-8 px-2.5 rounded-lg bg-[#252C36] border border-[#435164] text-xs font-bold text-[#E6EDF5] cursor-pointer max-w-[190px]"
+                    >
+                      {INSTRUMENT_CATEGORIES.map((cat) => {
+                        const items = INSTRUMENTS.filter(
+                          (i) => i.category === cat.id && i.id !== 'sampler'
+                        );
+                        if (items.length === 0) return null;
+                        return (
+                          <optgroup key={cat.id} label={cat.label}>
+                            {items.map((inst) => (
+                              <option key={inst.id} value={inst.id}>
+                                {inst.name}
+                              </option>
+                            ))}
+                          </optgroup>
+                        );
+                      })}
+                    </select>
+                  </div>
                 </div>
               );
             })}

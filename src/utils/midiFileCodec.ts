@@ -583,9 +583,42 @@ export function buildImportedSongFromMapping(
           duration: '16n',
           velocity,
         });
+      } else if (chosenInst === 'techno_kick') {
+        const drumPad = gmDrumNoteToPad(rn.midi);
+        const technoMap: Record<string, { id: string; label: string; full: string }> = {
+          kick: { id: 'kick909', label: 'Boum 909', full: 'Boum 909 Club' },
+          snare: { id: 'clap909', label: 'Clap 909', full: 'Clap 909 Club' },
+          clap: { id: 'clap909', label: 'Clap 909', full: 'Clap 909 Club' },
+          hihat: { id: 'hatoff', label: 'Hat Off', full: 'Hat Techno' },
+          openhat: { id: 'ride909', label: 'Ride 909', full: 'Ride Techno' },
+          tomLow: { id: 'rumble', label: 'Rumble', full: 'Rumble Berlin' },
+          tomMid: { id: 'subbass', label: 'Sub Bass', full: 'Sub Bass' },
+          perc: { id: 'acidzap', label: 'Acid Zap', full: 'Laser Acid 303' },
+        };
+        const chosen = technoMap[drumPad] ?? technoMap.kick;
+        const dedupeKey = `${section}:${step}:techno_kick:${chosen.id}`;
+        if (dedupe.has(dedupeKey)) continue;
+        dedupe.add(dedupeKey);
+
+        usedInstruments.add('techno_kick');
+        events.push({
+          id: `mid-${barIdx}-${step}-${seqIdx}-${Math.random().toString(36).slice(2, 5)}`,
+          step,
+          section,
+          instrument: 'techno_kick',
+          type: 'techno',
+          notes: [chosen.id],
+          label: chosen.label,
+          fullLabel: chosen.full,
+          duration: '16n',
+          velocity,
+        });
       } else {
-        const clampedMidi = Math.max(36, Math.min(84, rn.midi));
-        const noteName = midiToNoteName(clampedMidi);
+        // Keep exact musical pitch class by shifting octaves (never clamp to C2/C6 which creates wrong notes!)
+        let fittedMidi = Math.round(rn.midi);
+        while (fittedMidi < 36) fittedMidi += 12;
+        while (fittedMidi > 84) fittedMidi -= 12;
+        const noteName = midiToNoteName(fittedMidi);
         const dedupeKey = `${section}:${step}:${chosenInst}:${noteName}`;
         if (dedupe.has(dedupeKey)) continue;
         dedupe.add(dedupeKey);
@@ -593,11 +626,11 @@ export function buildImportedSongFromMapping(
         const durSteps = Math.max(
           1,
           Math.min(
-            16 - step,
+            16,
             Math.round(Math.max(stepTicks, rn.endTick - rn.startTick) / stepTicks)
           )
         );
-        const fr = midiToFrenchLabel(clampedMidi);
+        const fr = midiToFrenchLabel(fittedMidi);
         usedInstruments.add(chosenInst);
         events.push({
           id: `mid-${barIdx}-${step}-${seqIdx}-${Math.random().toString(36).slice(2, 5)}`,

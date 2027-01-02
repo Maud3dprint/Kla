@@ -526,7 +526,7 @@ class KlaSynthAudioEngine {
 
   private durationToSeconds(duration: Tone.Unit.Time): number {
     if (typeof duration === 'number' && Number.isFinite(duration)) {
-      return Math.max(0.05, Math.min(3.5, duration));
+      return Math.max(0.05, Math.min(5.0, duration));
     }
     const beatSec = 60 / Math.max(40, this.currentBpm);
     switch (duration) {
@@ -536,17 +536,30 @@ class KlaSynthAudioEngine {
         return beatSec * 0.25;
       case '8n':
         return beatSec * 0.5;
+      case '8n.':
+        return beatSec * 0.75;
       case '4n':
         return beatSec;
+      case '4n.':
+        return beatSec * 1.5;
       case '2n':
         return beatSec * 2;
+      case '2n.':
+        return beatSec * 3;
       case '1n':
       case '1m':
-        return beatSec * 4;
+        return Math.min(5.0, beatSec * 4);
       default: {
+        if (typeof duration === 'string') {
+          const stepMatch = /^0:0:(\d+)$/.exec(duration.trim());
+          if (stepMatch) {
+            const steps = Math.max(1, Math.min(16, parseInt(stepMatch[1], 10)));
+            return Math.min(5.0, steps * beatSec * 0.25);
+          }
+        }
         try {
           const sec = Tone.Time(duration).toSeconds();
-          return Number.isFinite(sec) ? Math.max(0.05, Math.min(3.5, sec)) : beatSec;
+          return Number.isFinite(sec) ? Math.max(0.05, Math.min(5.0, sec)) : beatSec;
         } catch {
           return beatSec;
         }
@@ -650,26 +663,26 @@ class KlaSynthAudioEngine {
     const envGain = this.rawCtx.createGain();
     const targetGain = Math.max(0.08, Math.min(0.95, velocity));
     const attackSec = 0.005;
-    const maxSampleDur = Math.max(0.08, match.buffer.duration / match.playbackRate);
+    const maxSampleDur = Math.max(0.09, match.buffer.duration / match.playbackRate);
 
     // Click-free 5ms linear micro-fade-in
     envGain.gain.setValueAtTime(0.0001, startTime);
     envGain.gain.linearRampToValueAtTime(targetGain, startTime + attackSec);
 
-    let scheduledEndTime = startTime + maxSampleDur;
+    let scheduledEndTime = startTime + Math.min(maxSampleDur, 8.0);
     if (durationSec !== null) {
-      const holdDur = Math.min(maxSampleDur - 0.02, Math.max(0.04, durationSec));
+      const minRelease = 0.02;
+      const maxHold = Math.max(attackSec + 0.01, maxSampleDur - minRelease);
+      const holdDur = Math.min(maxHold, Math.max(0.04, durationSec));
       const releaseStart = startTime + Math.max(attackSec + 0.01, holdDur);
       const releaseSec = sampler.releaseSec;
-      const stopAt = Math.min(startTime + maxSampleDur, releaseStart + releaseSec);
+      const stopAt = Math.max(
+        releaseStart + minRelease,
+        Math.min(startTime + maxSampleDur, releaseStart + releaseSec)
+      );
       envGain.gain.setValueAtTime(targetGain, releaseStart);
       envGain.gain.linearRampToValueAtTime(0.0001, stopAt);
       scheduledEndTime = stopAt + 0.012;
-      src.stop(scheduledEndTime);
-    } else {
-      // Live held note: safety max duration so a lost keyup can never stick forever
-      src.stop(startTime + Math.min(maxSampleDur, 8.0));
-      scheduledEndTime = startTime + Math.min(maxSampleDur, 8.0);
     }
 
     src.connect(envGain);
@@ -698,7 +711,9 @@ class KlaSynthAudioEngine {
       if (idx !== -1) this.globalVoices.splice(idx, 1);
     };
 
+    // CRITICAL Web Audio spec: start() MUST ALWAYS be called BEFORE stop()!
     src.start(startTime);
+    src.stop(scheduledEndTime);
     this.globalVoices.push(voice);
     return voice;
   }
@@ -755,6 +770,13 @@ class KlaSynthAudioEngine {
 
   public async ensureStarted(): Promise<void> {
     this.configureContextOnce();
+    if (!this.graphReady) {
+      this.initMasterGraph();
+    }
+    // Kick off HTML <audio> playback synchronously inside the user gesture before awaiting promises
+    if (this.outputMode === 'media' && this.mediaAudioEl && this.mediaAudioEl.paused) {
+      void this.mediaAudioEl.play().catch(() => {});
+    }
     try {
       if (Tone.getContext().state !== 'running') {
         await Tone.start();
@@ -765,9 +787,6 @@ class KlaSynthAudioEngine {
       }
     } catch {
       // Ignore autoplay errors until next user gesture
-    }
-    if (!this.graphReady) {
-      this.initMasterGraph();
     }
     if (!this.stutterActive && this.stutterGate && this.rawCtx) {
       try {
@@ -1441,7 +1460,6 @@ class KlaSynthAudioEngine {
   private initMasterGraph(): void {
     if (this.graphReady) return;
     this.configureContextOnce();
-    this.graphReady = true;
 
     const rawCtx = Tone.getContext().rawContext as AudioContext;
     this.rawCtx = rawCtx;
@@ -1540,6 +1558,7 @@ class KlaSynthAudioEngine {
     this.metroBus.gain.value = 1.0;
 
     this.applyOutputRouting();
+    this.graphReady = true;
   }
 
   // ---- LAZY SYNTH INITIALIZERS (0 idle CPU when not used!) ----

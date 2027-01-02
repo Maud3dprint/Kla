@@ -1,6 +1,12 @@
 import { getInstrumentById } from '../data/musicTheory';
 import { InstrumentId, LooperNoteEvent, SectionId } from '../types/music';
 import { durationToSteps, noteToMidi } from '../components/flMidi/flMidiHelpers';
+import {
+  getHandCenterFret,
+  isMonophonicInstrument,
+  solvePlayableStepFingering,
+  StringInstrumentKind,
+} from './fretboardFingering';
 
 /**
  * Pure TypeScript Guitar Pro 5.00 ("FICHIER GUITAR PRO v5.00") binary exporter.
@@ -82,6 +88,8 @@ class Gp5BinaryWriter {
 interface TrackGpConfig {
   gmProgram: number;
   isPercussion: boolean;
+  isMonophonic: boolean;
+  kind: StringInstrumentKind;
   /** High-to-low MIDI pitches of open strings (4..6 strings) */
   strings: number[];
   maxFret: number;
@@ -144,33 +152,38 @@ function getTrackGpConfig(instrumentId: InstrumentId): TrackGpConfig {
   const cfg = getInstrumentById(instrumentId);
   const color = hexToRgb(cfg.accentColor);
   const gmProgram = INSTRUMENT_GP_PROGRAM[instrumentId] ?? 25;
+  const isMonophonic = isMonophonicInstrument(instrumentId);
 
   if (instrumentId === 'drums' || instrumentId === 'techno_kick' || instrumentId === 'sampler') {
     return {
       gmProgram: 0,
       isPercussion: true,
+      isMonophonic: false,
+      kind: 'guitar',
       strings: STANDARD_GUITAR_STRINGS,
       maxFret: 81,
       color,
     };
   }
   if (instrumentId === 'ukulele') {
-    return { gmProgram, isPercussion: false, strings: UKULELE_STRINGS, maxFret: 15, color };
+    return { gmProgram, isPercussion: false, isMonophonic: false, kind: 'ukulele', strings: UKULELE_STRINGS, maxFret: 12, color };
   }
   if (instrumentId === 'synth_bass') {
-    return { gmProgram, isPercussion: false, strings: BASS_STRINGS, maxFret: 20, color };
+    return { gmProgram, isPercussion: false, isMonophonic: false, kind: 'bass', strings: BASS_STRINGS, maxFret: 17, color };
   }
   if (instrumentId === 'violin') {
-    return { gmProgram, isPercussion: false, strings: VIOLIN_STRINGS, maxFret: 17, color };
+    return { gmProgram, isPercussion: false, isMonophonic: false, kind: 'violin', strings: VIOLIN_STRINGS, maxFret: 12, color };
   }
   if (instrumentId === 'cello') {
-    return { gmProgram, isPercussion: false, strings: CELLO_STRINGS, maxFret: 17, color };
+    return { gmProgram, isPercussion: false, isMonophonic: false, kind: 'cello', strings: CELLO_STRINGS, maxFret: 12, color };
   }
   return {
     gmProgram,
     isPercussion: false,
+    isMonophonic,
+    kind: 'guitar',
     strings: STANDARD_GUITAR_STRINGS,
-    maxFret: 22,
+    maxFret: 19,
     color,
   };
 }
@@ -247,37 +260,13 @@ function splitSixteenthSpan(span: number): Array<{ duration: number; dotted: boo
   return out;
 }
 
-function findStringFret(
-  midi: number,
-  strings: number[],
-  maxFret: number,
-  usedStrings: Set<number>
-): GpNoteEntry | null {
-  const minPlayable = Math.min(...strings);
-  const maxPlayable = Math.max(...strings) + maxFret;
-  let target = midi;
-  while (target < minPlayable) target += 12;
-  while (target > maxPlayable) target -= 12;
-
-  let best: { stringIndex: number; fret: number; score: number } | null = null;
-  for (let i = 0; i < strings.length; i++) {
-    if (usedStrings.has(i)) continue;
-    const fret = target - strings[i];
-    if (fret < 0 || fret > maxFret) continue;
-    const score = fret === 0 ? 0 : fret <= 5 ? fret + 0.5 : fret * 1.4;
-    if (!best || score < best.score) {
-      best = { stringIndex: i, fret, score };
-    }
-  }
-  return best ? { stringIndex: best.stringIndex, fret: best.fret } : null;
-}
-
 function buildMeasureBeats(
   secEvents: LooperNoteEvent[],
   cfg: TrackGpConfig
 ): GpBeatEntry[] {
   // Build note lists per 16th-note step (0..15)
   const stepNotes: Array<GpNoteEntry[] | null> = Array(16).fill(null);
+  let prevHandFret: number | null = null;
 
   for (let step = 0; step < 16; step++) {
     const evs = secEvents.filter((e) => e.step === step);
@@ -295,24 +284,32 @@ function buildMeasureBeats(
       }
       if (notes.length > 0) stepNotes[step] = notes;
     } else {
-      const midis = evs
+      const rawMidis = evs
         .flatMap((e) => e.notes)
         .map(noteToMidi)
         .filter((m): m is number => m !== null)
         .sort((a, b) => a - b);
 
-      const usedStrings = new Set<number>();
-      const notes: GpNoteEntry[] = [];
-      for (const m of midis) {
-        const pos = findStringFret(m, cfg.strings, cfg.maxFret, usedStrings);
-        if (pos) {
-          usedStrings.add(pos.stringIndex);
-          notes.push(pos);
-        }
-      }
-      if (notes.length > 0) {
-        notes.sort((a, b) => a.stringIndex - b.stringIndex);
-        stepNotes[step] = notes;
+      const targetMidis =
+        cfg.isMonophonic && rawMidis.length > 1
+          ? [rawMidis[rawMidis.length - 1]]
+          : rawMidis;
+
+      const solved = solvePlayableStepFingering(targetMidis, {
+        openStrings: cfg.strings,
+        maxFret: cfg.maxFret,
+        instrumentKind: cfg.kind,
+        prevHandFret,
+      });
+
+      const center = getHandCenterFret(solved);
+      if (center !== null) prevHandFret = center;
+
+      if (solved.length > 0) {
+        stepNotes[step] = solved.map((pos) => ({
+          stringIndex: pos.stringIndex,
+          fret: pos.fret,
+        }));
       }
     }
   }

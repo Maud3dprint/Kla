@@ -1,4 +1,9 @@
 import { InstrumentId } from '../types/music';
+import {
+  solvePlayableKalimbaTines,
+  solvePlayableKeyboardHands,
+  solvePlayableStepFingering,
+} from './fretboardFingering';
 
 export type RealInstrumentView = 'guitar' | 'ukulele' | 'kalimba' | 'piano' | 'bass';
 
@@ -370,18 +375,28 @@ export function resolveFretboardPositions(
     }
   }
 
-  // Fallback: map each active note cleanly onto distinct strings
-  const usedStrings = new Set<number>();
-  const positions: FretPosition[] = [];
-  const uniqueNotes = Array.from(new Set(notes));
+  // Joint ergonomic solver: guarantees realistic finger span (max 3–4 frets, bass 2–3 frets)
+  const midis = Array.from(new Set(notes))
+    .map(noteNameToMidi)
+    .filter((m): m is number => m !== null);
 
-  for (const n of uniqueNotes) {
-    const pos = findBestFretForNote(n, board, usedStrings);
-    if (pos) {
-      usedStrings.add(pos.stringIndex);
-      positions.push(pos);
-    }
-  }
+  const solved = solvePlayableStepFingering(midis, {
+    openStrings: spec.strings.map((s) => s.openMidi),
+    maxFret: spec.fretCount,
+    instrumentKind: board,
+  });
+
+  const positions: FretPosition[] = solved.map((pos) => {
+    const str = spec.strings[pos.stringIndex];
+    return {
+      stringIndex: pos.stringIndex,
+      stringNumber: str.stringNumber,
+      stringLetter: str.letter,
+      fret: pos.fret,
+      midi: pos.midi,
+      frenchNote: midiToFrenchNote(pos.midi),
+    };
+  });
 
   return { positions, mutedStringIndices: [], shapeCode: null };
 }
@@ -402,6 +417,38 @@ export function findKalimbaTineForNote(noteName: string): {
 
   const nearest = KALIMBA_17_TINES.find((t) => t.midi === midi - 1) ?? KALIMBA_17_TINES[8];
   return { tine: nearest, isSharpApprox: true };
+}
+
+/** Resolve physically playable 2-thumb Kalimba tines for simultaneous notes */
+export function resolvePlayableKalimbaNotes(
+  notes: string[]
+): Array<{ tine: KalimbaTineDef; isSharpApprox: boolean }> {
+  const candidates = notes
+    .map((n) => findKalimbaTineForNote(n))
+    .filter((f): f is NonNullable<typeof f> => f !== null)
+    .map((f) => ({
+      index: f.tine.index,
+      midi: f.tine.midi,
+      side: f.tine.side,
+      tine: f.tine,
+      isSharpApprox: f.isSharpApprox,
+    }));
+
+  return solvePlayableKalimbaTines(candidates).map(({ tine, isSharpApprox }) => ({
+    tine,
+    isSharpApprox,
+  }));
+}
+
+/** Resolve playable 2-hand piano MIDI notes (max 1 octave span per hand) mapped to C3..C5 */
+export function resolvePlayablePianoMidis(notes: string[]): number[] {
+  const raw = notes
+    .map((n) => noteNameToMidi(n))
+    .filter((m): m is number => m !== null);
+  const { allPlayable } = solvePlayableKeyboardHands(raw, 12);
+  return Array.from(new Set(allPlayable.map((m) => normalizeMidiToPianoRange(m)))).sort(
+    (a, b) => a - b
+  );
 }
 
 /** Compact fingering cue shown directly on each Melody key in PerformanceKeyboardDeck */

@@ -15,6 +15,15 @@ import {
   midiToFrenchLabel,
   noteToMidi,
 } from '../components/flMidi/flMidiHelpers';
+import {
+  getHandCenterFret,
+  isMonophonicInstrument,
+  solvePlayableKalimbaTines,
+  solvePlayableKeyboardHands,
+  solvePlayableStepFingering,
+  StringInstrumentKind,
+} from './fretboardFingering';
+import { findKalimbaTineForNote } from './realInstrumentGuide';
 
 export interface TablatureSectionBlock {
   section: SectionId;
@@ -34,6 +43,7 @@ export interface GeneratedTablature {
 }
 
 interface StringTuning {
+  kind: StringInstrumentKind;
   styleLabel: string;
   tuningLabel: string;
   /** High-to-low display order (top line = highest string, classic TAB convention) */
@@ -43,8 +53,9 @@ interface StringTuning {
 
 const STRING_TUNINGS: Partial<Record<InstrumentId, StringTuning>> = {
   guitar: {
+    kind: 'guitar',
     styleLabel: 'Tablature Guitare 6 cordes',
-    tuningLabel: 'Accordage standard : E A D G B e',
+    tuningLabel: 'Accordage standard : E A D G B e · Doigtés réalistes (écart max 3–4 cases)',
     strings: [
       { label: 'e', openMidi: 64 }, // E4
       { label: 'B', openMidi: 59 }, // B3
@@ -56,8 +67,9 @@ const STRING_TUNINGS: Partial<Record<InstrumentId, StringTuning>> = {
     maxFret: 17,
   },
   guitar_nylon: {
+    kind: 'guitar',
     styleLabel: 'Tablature Guitare classique 6 cordes',
-    tuningLabel: 'Accordage standard : E A D G B e',
+    tuningLabel: 'Accordage standard : E A D G B e · Doigtés réalistes (écart max 3–4 cases)',
     strings: [
       { label: 'e', openMidi: 64 },
       { label: 'B', openMidi: 59 },
@@ -69,8 +81,9 @@ const STRING_TUNINGS: Partial<Record<InstrumentId, StringTuning>> = {
     maxFret: 17,
   },
   guitar_electric: {
+    kind: 'guitar',
     styleLabel: 'Tablature Guitare électrique 6 cordes',
-    tuningLabel: 'Accordage standard : E A D G B e',
+    tuningLabel: 'Accordage standard : E A D G B e · Doigtés réalistes (écart max 3–4 cases)',
     strings: [
       { label: 'e', openMidi: 64 },
       { label: 'B', openMidi: 59 },
@@ -82,8 +95,9 @@ const STRING_TUNINGS: Partial<Record<InstrumentId, StringTuning>> = {
     maxFret: 19,
   },
   ukulele: {
+    kind: 'ukulele',
     styleLabel: 'Tablature Ukulélé 4 cordes',
-    tuningLabel: 'Accordage standard : G C E A',
+    tuningLabel: 'Accordage standard : G C E A · Doigtés réalistes (écart max 3–4 cases)',
     strings: [
       { label: 'A', openMidi: 69 }, // A4
       { label: 'E', openMidi: 64 }, // E4
@@ -93,8 +107,9 @@ const STRING_TUNINGS: Partial<Record<InstrumentId, StringTuning>> = {
     maxFret: 12,
   },
   violin: {
+    kind: 'violin',
     styleLabel: 'Tablature Violon 4 cordes (cases = demi-tons)',
-    tuningLabel: 'Cordes : G3 · D4 · A4 · E5',
+    tuningLabel: 'Cordes : G3 · D4 · A4 · E5 · Doubles cordes voisines (écart max 3–4 demi-tons)',
     strings: [
       { label: 'E', openMidi: 76 },
       { label: 'A', openMidi: 69 },
@@ -104,8 +119,9 @@ const STRING_TUNINGS: Partial<Record<InstrumentId, StringTuning>> = {
     maxFret: 12,
   },
   cello: {
+    kind: 'cello',
     styleLabel: 'Tablature Violoncelle 4 cordes (cases = demi-tons)',
-    tuningLabel: 'Cordes : C2 · G2 · D3 · A3',
+    tuningLabel: 'Cordes : C2 · G2 · D3 · A3 · Doubles cordes voisines (écart max 3–4 demi-tons)',
     strings: [
       { label: 'A', openMidi: 57 },
       { label: 'D', openMidi: 50 },
@@ -115,8 +131,9 @@ const STRING_TUNINGS: Partial<Record<InstrumentId, StringTuning>> = {
     maxFret: 12,
   },
   synth_bass: {
+    kind: 'bass',
     styleLabel: 'Tablature Basse 4 cordes',
-    tuningLabel: 'Accordage standard : E A D G',
+    tuningLabel: 'Accordage standard : E A D G · Doigtés réalistes (écart max 2–3 cases)',
     strings: [
       { label: 'G', openMidi: 43 },
       { label: 'D', openMidi: 38 },
@@ -126,64 +143,6 @@ const STRING_TUNINGS: Partial<Record<InstrumentId, StringTuning>> = {
     maxFret: 17,
   },
 };
-
-// Kalimba 17-key C Major tine numbers
-const KALIMBA_TINES: Record<number, string> = {
-  60: '1',  // C4
-  62: '2',  // D4
-  64: '3',  // E4
-  65: '4',  // F4
-  67: '5',  // G4
-  69: '6',  // A4
-  71: '7',  // B4
-  72: '1°', // C5
-  74: '2°', // D5
-  76: '3°', // E5
-  77: '4°', // F5
-  79: '5°', // G5
-  81: '6°', // A5
-  83: '7°', // B5
-  84: '1°°',// C6
-  86: '2°°',// D6
-  88: '3°°',// E6
-};
-
-function midiToKalimbaTine(midi: number): string {
-  let m = midi;
-  while (m < 60) m += 12;
-  while (m > 88) m -= 12;
-  if (KALIMBA_TINES[m]) return KALIMBA_TINES[m];
-  // Sharp/flat fallback: nearest lower natural + '#'
-  const lower = KALIMBA_TINES[m - 1];
-  return lower ? `${lower}#` : `${midiToFrenchLabel(m)}`;
-}
-
-/** Find best playable string & fret for a MIDI pitch, avoiding already-used strings in the same step */
-function findBestStringFret(
-  midi: number,
-  tuning: StringTuning,
-  usedStrings: Set<number>
-): { stringIndex: number; fret: number } | null {
-  // Bring note into playable instrument range by octaves if needed
-  const minPlayable = Math.min(...tuning.strings.map((s) => s.openMidi));
-  const maxPlayable = Math.max(...tuning.strings.map((s) => s.openMidi)) + tuning.maxFret;
-  let target = midi;
-  while (target < minPlayable) target += 12;
-  while (target > maxPlayable) target -= 12;
-
-  let best: { stringIndex: number; fret: number; score: number } | null = null;
-  for (let i = 0; i < tuning.strings.length; i++) {
-    if (usedStrings.has(i)) continue;
-    const fret = target - tuning.strings[i].openMidi;
-    if (fret < 0 || fret > tuning.maxFret) continue;
-    // Prefer open strings and lower positions (0..5) for easy playability
-    const score = fret === 0 ? 0 : fret <= 5 ? fret + 0.5 : fret * 1.4;
-    if (!best || score < best.score) {
-      best = { stringIndex: i, fret, score };
-    }
-  }
-  return best ? { stringIndex: best.stringIndex, fret: best.fret } : null;
-}
 
 function padCell(text: string, width: number, fillChar = '-'): string {
   const trimmed = text.slice(0, width);
@@ -232,25 +191,33 @@ function buildStringTabLines(
   const matrix: string[][] = tuning.strings.map(() => Array(16).fill('---'));
   const summaryParts: string[] = [];
 
+  const openStrings = tuning.strings.map((s) => s.openMidi);
+  let prevHandFret: number | null = null;
+
   for (let step = 0; step < 16; step++) {
     const stepEvs = events.filter((e) => e.step === step);
     if (stepEvs.length === 0) continue;
 
-    const usedStrings = new Set<number>();
     const midis = stepEvs
       .flatMap((e) => e.notes)
       .map(noteToMidi)
       .filter((m): m is number => m !== null)
       .sort((a, b) => a - b);
 
+    const solved = solvePlayableStepFingering(midis, {
+      openStrings,
+      maxFret: tuning.maxFret,
+      instrumentKind: tuning.kind,
+      prevHandFret,
+    });
+
+    const center = getHandCenterFret(solved);
+    if (center !== null) prevHandFret = center;
+
     const stepLabels: string[] = [];
-    for (const m of midis) {
-      const pos = findBestStringFret(m, tuning, usedStrings);
-      if (pos) {
-        usedStrings.add(pos.stringIndex);
-        matrix[pos.stringIndex][step] = padCell(String(pos.fret), cellWidth, '-');
-      }
-      stepLabels.push(midiToFrenchLabel(m));
+    for (const pos of solved) {
+      matrix[pos.stringIndex][step] = padCell(String(pos.fret), cellWidth, '-');
+      stepLabels.push(midiToFrenchLabel(pos.midi));
     }
 
     if (stepLabels.length > 0) {
@@ -337,17 +304,28 @@ function buildKalimbaTabLines(
   for (let step = 0; step < 16; step++) {
     const stepEvs = events.filter((e) => e.step === step);
     if (stepEvs.length === 0) continue;
-    const midis = stepEvs
-      .flatMap((e) => e.notes)
-      .map(noteToMidi)
-      .filter((m): m is number => m !== null)
-      .sort((a, b) => b - a);
-    if (midis.length === 0) continue;
 
-    const topMidi = midis[0];
-    tineRow[step] = padCell(midiToKalimbaTine(topMidi), cellWidth, '-');
-    noteRow[step] = padCell(midiToFrenchLabel(topMidi), cellWidth, '-');
-    summaryParts.push(`t${step + 1}:${midis.map(midiToKalimbaTine).join('+')}`);
+    const tineCandidates = stepEvs
+      .flatMap((e) => e.notes)
+      .map((noteName) => {
+        const found = findKalimbaTineForNote(noteName);
+        if (!found) return null;
+        return {
+          index: found.tine.index,
+          midi: found.tine.midi,
+          side: found.tine.side,
+          label: `${found.tine.tineLabel}${found.isSharpApprox ? '#' : ''}`,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+
+    const playable = solvePlayableKalimbaTines(tineCandidates);
+    if (playable.length === 0) continue;
+
+    const top = [...playable].sort((a, b) => b.midi - a.midi)[0];
+    tineRow[step] = padCell(top.label, cellWidth, '-');
+    noteRow[step] = padCell(midiToFrenchLabel(top.midi), cellWidth, '-');
+    summaryParts.push(`t${step + 1}:${playable.map((p) => p.label).join('+')}`);
   }
 
   const chordLine = buildChordHeader(events, cellWidth, prefixWidth);
@@ -372,10 +350,12 @@ function buildKalimbaTabLines(
 }
 
 function buildKeyboardSheetLines(
-  events: LooperNoteEvent[]
+  events: LooperNoteEvent[],
+  instrumentId: InstrumentId
 ): { lines: string[]; chordLine: string; noteSummary: string } {
   const cellWidth = 5;
   const prefixWidth = 9;
+  const monophonic = isMonophonicInstrument(instrumentId);
   const highRow = Array<string>(16).fill('-----');
   const lowRow = Array<string>(16).fill('-----');
   let hasLow = false;
@@ -385,23 +365,35 @@ function buildKeyboardSheetLines(
     const stepEvs = events.filter((e) => e.step === step);
     if (stepEvs.length === 0) continue;
 
-    const midis = stepEvs
+    const rawMidis = stepEvs
       .flatMap((e) => e.notes)
       .map(noteToMidi)
       .filter((m): m is number => m !== null)
       .sort((a, b) => a - b);
 
-    const highMidis = midis.filter((m) => m >= 60);
-    const lowMidis = midis.filter((m) => m < 60);
+    if (rawMidis.length === 0) continue;
 
-    if (highMidis.length > 0) {
-      const top = highMidis[highMidis.length - 1];
+    if (monophonic) {
+      // Instruments à vent / solo : 1 seule note réalisable à la fois (mélodie principale)
+      const lead = rawMidis[rawMidis.length - 1];
+      const oct = Math.floor(lead / 12) - 1;
+      const label = `${midiToFrenchLabel(lead)}${oct}`;
+      highRow[step] = padCell(label, cellWidth, '-');
+      summaryParts.push(`t${step + 1}:${label}`);
+      continue;
+    }
+
+    // Claviers / Piano / Harpe / Accordéon : répartition 2 mains avec écart max 1 octave par main
+    const { leftHand, rightHand, allPlayable } = solvePlayableKeyboardHands(rawMidis, 12);
+
+    if (rightHand.length > 0) {
+      const top = rightHand[rightHand.length - 1];
       const oct = Math.floor(top / 12) - 1;
       highRow[step] = padCell(`${midiToFrenchLabel(top)}${oct}`, cellWidth, '-');
     }
-    if (lowMidis.length > 0) {
+    if (leftHand.length > 0) {
       hasLow = true;
-      const root = lowMidis[0];
+      const root = leftHand[0];
       const oct = Math.floor(root / 12) - 1;
       lowRow[step] = padCell(`${midiToFrenchLabel(root)}${oct}`, cellWidth, '-');
     }
@@ -409,9 +401,11 @@ function buildKeyboardSheetLines(
     const chordEv = stepEvs.find((e) => e.type === 'chord');
     if (chordEv) {
       summaryParts.push(`t${step + 1}:${chordEv.label}`);
-    } else if (midis.length > 0) {
+    } else if (allPlayable.length > 0) {
       summaryParts.push(
-        `t${step + 1}:${Array.from(new Set(midis.map((m) => `${midiToFrenchLabel(m)}${Math.floor(m / 12) - 1}`))).join('+')}`
+        `t${step + 1}:${Array.from(
+          new Set(allPlayable.map((m) => `${midiToFrenchLabel(m)}${Math.floor(m / 12) - 1}`))
+        ).join('+')}`
       );
     }
   }
@@ -426,9 +420,9 @@ function buildKeyboardSheetLines(
   };
 
   const lines: string[] = [buildBeatHeader(cellWidth, prefixWidth)];
-  lines.push(formatLane('Aigus', highRow));
-  if (hasLow) {
-    lines.push(formatLane('Graves', lowRow));
+  lines.push(formatLane(monophonic ? 'Mélodie' : 'Main D', highRow));
+  if (!monophonic && hasLow) {
+    lines.push(formatLane('Main G', lowRow));
   }
 
   return {
@@ -463,15 +457,20 @@ export function generateInstrumentTablature(params: {
   const instEvents = events.filter((e) => e.instrument === instrumentId);
 
   const stringTuning = STRING_TUNINGS[instrumentId];
-  let tabStyleLabel = 'Partition simplifiée (Notes & Accords)';
-  let tuningLabel = 'Main droite (Aigus ≥ Do4) / Main gauche (Graves < Do4)';
+  const isMonoWind = isMonophonicInstrument(instrumentId);
+  let tabStyleLabel = isMonoWind
+    ? 'Partition solo (1 note à la fois)'
+    : 'Partition simplifiée (Notes & Accords)';
+  let tuningLabel = isMonoWind
+    ? 'Instrument monodique : 1 note réalisable à la fois (mélodie principale)'
+    : 'Main droite (Aigus) / Main gauche (Graves) · Écart réaliste max 1 octave par main';
 
   if (stringTuning) {
     tabStyleLabel = stringTuning.styleLabel;
     tuningLabel = stringTuning.tuningLabel;
   } else if (instrumentId === 'kalimba') {
     tabStyleLabel = 'Tablature Kalimba (Numéros de lames)';
-    tuningLabel = 'Kalimba 17 lames en Do majeur (1 = Do, 2 = Ré, 3 = Mi...)';
+    tuningLabel = 'Kalimba 17 lames en Do majeur · Règle 2 pouces (gauche + droite ou glissé voisin)';
   } else if (instrumentId === 'drums') {
     tabStyleLabel = 'Tablature Batterie (16 temps)';
     tuningLabel = 'x = coup joué · 4 temps divisés en 16 doubles croches';
@@ -525,7 +524,7 @@ export function generateInstrumentTablature(params: {
       };
     }
 
-    const built = buildKeyboardSheetLines(secEvents);
+    const built = buildKeyboardSheetLines(secEvents, instrumentId);
     return {
       section: sec,
       roleLabel: sectionLabels[sec],

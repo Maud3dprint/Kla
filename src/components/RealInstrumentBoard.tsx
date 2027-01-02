@@ -8,7 +8,6 @@ import {
 } from '../data/musicTheory';
 import { NoteNotation } from '../types/music';
 import {
-  findKalimbaTineForNote,
   FRETBOARD_SPECS,
   FretboardSpec,
   isBlackMidiKey,
@@ -16,11 +15,11 @@ import {
   midiToFrenchNote,
   midiToFrenchWithOctave,
   midiToNoteName,
-  normalizeMidiToPianoRange,
-  noteNameToMidi,
   REAL_INSTRUMENT_OPTIONS,
   RealInstrumentView,
   resolveFretboardPositions,
+  resolvePlayableKalimbaNotes,
+  resolvePlayablePianoMidis,
 } from '../utils/realInstrumentGuide';
 
 interface RealInstrumentBoardProps {
@@ -271,12 +270,8 @@ const KalimbaCanvas: React.FC<KalimbaCanvasProps> = ({
   onPlayDirectNote,
 }) => {
   const activeTineIndices = useMemo(() => {
-    const set = new Set<number>();
-    for (const n of activeNotes) {
-      const found = findKalimbaTineForNote(n);
-      if (found) set.add(found.tine.index);
-    }
-    return set;
+    const playable = resolvePlayableKalimbaNotes(activeNotes);
+    return new Set(playable.map((f) => f.tine.index));
   }, [activeNotes]);
 
   return (
@@ -365,12 +360,7 @@ const PianoCanvas: React.FC<PianoCanvasProps> = ({
   onPlayDirectNote,
 }) => {
   const activeMidis = useMemo(() => {
-    const set = new Set<number>();
-    for (const n of activeNotes) {
-      const m = noteNameToMidi(n);
-      if (m !== null) set.add(normalizeMidiToPianoRange(m));
-    }
-    return set;
+    return new Set(resolvePlayablePianoMidis(activeNotes));
   }, [activeNotes]);
 
   return (
@@ -501,23 +491,13 @@ export const RealInstrumentBoard: React.FC<RealInstrumentBoardProps> = ({
       return `${chordPrefix}${list}`;
     }
     if (view === 'kalimba') {
-      const tines = Array.from(
-        new Set(
-          activeNotes
-            .map((n) => findKalimbaTineForNote(n))
-            .filter(Boolean)
-            .map((f) => `Lame ${f!.tine.tineLabel} (${f!.tine.side})`)
-        )
+      const tines = resolvePlayableKalimbaNotes(activeNotes).map(
+        (f) => `Lame ${f.tine.tineLabel} (${f.tine.side})`
       );
       return `${formattedChord ? `${formattedChord} · ` : ''}${tines.slice(0, 4).join(' · ')}`;
     }
-    const pianoNotes = Array.from(
-      new Set(
-        activeNotes
-          .map((n) => noteNameToMidi(n))
-          .filter((m): m is number => m !== null)
-          .map((m) => formatNoteLabel(midiToNoteName(normalizeMidiToPianoRange(m)), noteNotation, true))
-      )
+    const pianoNotes = resolvePlayablePianoMidis(activeNotes).map((m) =>
+      formatNoteLabel(midiToNoteName(m), noteNotation, true)
     );
     return `${formattedChord ? `${formattedChord} · ` : ''}${pianoNotes.slice(0, 5).join(' + ')}`;
   }, [activeChordSymbol, activeNotes, isPlaying, noteNotation, view]);

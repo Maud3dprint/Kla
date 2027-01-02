@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Loader2, Music, X } from 'lucide-react';
 import { SampleStatusMap } from '../audio/AudioEngine';
-import { getContrastText, INSTRUMENT_CATEGORIES, INSTRUMENTS } from '../data/musicTheory';
+import { getContrastText, getInstrumentById, INSTRUMENT_CATEGORIES, INSTRUMENTS } from '../data/musicTheory';
 import { InstrumentCategory, InstrumentId } from '../types/music';
 
 interface InstrumentLibraryModalProps {
@@ -12,7 +12,8 @@ interface InstrumentLibraryModalProps {
   quickSlots: InstrumentId[];
   activeInstrument: InstrumentId;
   sampleStatus: SampleStatusMap;
-  onPickInstrument: (instrumentId: InstrumentId, slotIndex: number) => void;
+  trackEventCounts?: Partial<Record<InstrumentId, number>>;
+  onPickInstrument: (instrumentId: InstrumentId, slotIndex: number, replaceTrackNotes?: boolean) => void;
 }
 
 const ALL_CATEGORY_TABS: Array<InstrumentCategory | 'tous'> = [
@@ -28,11 +29,18 @@ export const InstrumentLibraryModal: React.FC<InstrumentLibraryModalProps> = ({
   quickSlots,
   activeInstrument,
   sampleStatus,
+  trackEventCounts,
   onPickInstrument,
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<InstrumentCategory | 'tous'>('tous');
   const [focusedIndex, setFocusedIndex] = useState<number>(0);
+  const [replaceTrackNotes, setReplaceTrackNotes] = useState<boolean>(true);
   const gridContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const slotInstrumentId = quickSlots[targetSlotIndex] ?? activeInstrument;
+  const slotInstrumentCfg = getInstrumentById(slotInstrumentId);
+  const slotNoteCount = trackEventCounts?.[slotInstrumentId] ?? 0;
+  const canReplaceSlotNotes = slotNoteCount > 0 && slotInstrumentCfg.kind === 'melodic';
 
   const visibleInstruments = useMemo(
     () =>
@@ -41,6 +49,11 @@ export const InstrumentLibraryModal: React.FC<InstrumentLibraryModalProps> = ({
         : INSTRUMENTS.filter((i) => i.category === selectedCategory),
     [selectedCategory]
   );
+
+  useEffect(() => {
+    if (!open) return;
+    setReplaceTrackNotes(true);
+  }, [open, targetSlotIndex]);
 
   useEffect(() => {
     if (!open) return;
@@ -68,14 +81,13 @@ export const InstrumentLibraryModal: React.FC<InstrumentLibraryModalProps> = ({
         return;
       }
 
-      // Touches 1 à 6 : choisir sur quelle touche rapide placer l'instrument
-      if (code.startsWith('Digit')) {
-        const num = Number(code.replace('Digit', ''));
-        if (num >= 1 && num <= 6) {
-          e.preventDefault();
-          onChangeTargetSlot(num - 1);
-          return;
-        }
+      // Touches 1 à 6 (rangée du haut ou pavé numérique) : choisir sur quelle touche rapide placer l'instrument
+      const slotMatch = code.match(/^(?:Digit|Numpad)([1-6])$/);
+      if (slotMatch) {
+        const num = Number(slotMatch[1]);
+        e.preventDefault();
+        onChangeTargetSlot(num - 1);
+        return;
       }
 
       // Tab : changer de famille d'instruments
@@ -117,7 +129,7 @@ export const InstrumentLibraryModal: React.FC<InstrumentLibraryModalProps> = ({
         e.preventDefault();
         const chosen = visibleInstruments[focusedIndex];
         if (chosen) {
-          onPickInstrument(chosen.id, targetSlotIndex);
+          onPickInstrument(chosen.id, targetSlotIndex, replaceTrackNotes);
           onClose();
         }
       }
@@ -131,6 +143,7 @@ export const InstrumentLibraryModal: React.FC<InstrumentLibraryModalProps> = ({
     onClose,
     onPickInstrument,
     open,
+    replaceTrackNotes,
     selectedCategory,
     targetSlotIndex,
     visibleInstruments,
@@ -207,6 +220,21 @@ export const InstrumentLibraryModal: React.FC<InstrumentLibraryModalProps> = ({
           ))}
         </div>
 
+        {canReplaceSlotNotes && (
+          <label className="shrink-0 px-3 sm:px-4 py-1.5 bg-[#E0F2FE] border-b border-[#7DD3FC]/70 flex items-center gap-2 text-[11px] font-semibold text-[#0C4A6E] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={replaceTrackNotes}
+              onChange={(e) => setReplaceTrackNotes(e.target.checked)}
+              className="w-3.5 h-3.5 accent-[#0284C7] cursor-pointer"
+            />
+            <span>
+              Changer aussi le son des <strong>{slotNoteCount} notes</strong> déjà posées sur{' '}
+              <strong>{slotInstrumentCfg.name}</strong>
+            </span>
+          </label>
+        )}
+
         {/* Conteneur défilable séparé de la grille CSS pour ne jamais écraser ni couper les cartes */}
         <div
           ref={gridContainerRef}
@@ -228,7 +256,7 @@ export const InstrumentLibraryModal: React.FC<InstrumentLibraryModalProps> = ({
                   type="button"
                   onMouseEnter={() => setFocusedIndex(idx)}
                   onClick={() => {
-                    onPickInstrument(inst.id, targetSlotIndex);
+                    onPickInstrument(inst.id, targetSlotIndex, replaceTrackNotes);
                     onClose();
                   }}
                   style={{

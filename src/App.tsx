@@ -1276,6 +1276,12 @@ export default function App() {
     if (isPlayingRef.current) {
       stopTransport();
     } else {
+      if (eventsRef.current.length === 0 && !metroRef.current) {
+        flashDisplay(
+          'Grille vide',
+          'Ouvrez un morceau dans Mes morceaux ou ajoutez un rythme'
+        );
+      }
       if (
         autoOpenLcdOnPlayRef.current &&
         eventsRef.current.length > 0 &&
@@ -1285,7 +1291,7 @@ export default function App() {
       }
       void startTransport();
     }
-  }, [isExportingWav, startTransport, stopTransport]);
+  }, [flashDisplay, isExportingWav, startTransport, stopTransport]);
 
   const handleToggleRec = useCallback(() => {
     if (isExportingWav) return;
@@ -1826,7 +1832,9 @@ export default function App() {
           return next;
         });
         setActiveSlotIndex(0);
-        audioEngine.preloadInstruments(parsed.instrumentsUsed);
+        void audioEngine.ensureStarted().then(() => {
+          audioEngine.preloadInstruments(parsed.instrumentsUsed);
+        });
       }
 
       flashDisplay(
@@ -1840,6 +1848,9 @@ export default function App() {
   const handleReassignTrackInstrument = useCallback(
     (fromId: InstrumentId, toId: InstrumentId) => {
       if (fromId === toId) return;
+      void audioEngine.ensureStarted();
+      audioEngine.releaseAllLive();
+      audioEngine.preloadInstruments([toId]);
       setUndoStack((stack) => [...stack.slice(-24), eventsRef.current]);
       setEvents((prev) =>
         prev.map((ev) => (ev.instrument === fromId ? { ...ev, instrument: toId } : ev))
@@ -1860,10 +1871,9 @@ export default function App() {
           setActiveSlotIndex(nextIdx);
         }
       }
-      audioEngine.preloadInstruments([toId]);
       const fromName = getInstrumentById(fromId).shortName;
       const toName = getInstrumentById(toId).name;
-      flashDisplay(toName, `Piste « ${fromName} » déplacée vers ${toName}`);
+      flashDisplay(toName, `Piste « ${fromName} » jouée au ${toName}`);
     },
     [flashDisplay]
   );
@@ -4293,33 +4303,65 @@ export default function App() {
     [startTransport]
   );
 
-  const handlePickInstrument = useCallback((instrumentId: InstrumentId, slotIndex: number) => {
-    void audioEngine.ensureStarted();
-    audioEngine.loadInstrument(instrumentId);
-    heldChordsRef.current = [];
-    audioEngine.releaseAllLive();
+  const handlePickInstrument = useCallback(
+    (instrumentId: InstrumentId, slotIndex: number, replaceTrackNotes = true) => {
+      void audioEngine.ensureStarted();
+      audioEngine.loadInstrument(instrumentId);
+      heldChordsRef.current = [];
+      audioEngine.releaseAllLive();
 
-    setQuickSlots((prev) => {
-      const next = [...prev];
-      const existingIndex = next.indexOf(instrumentId);
-      if (existingIndex !== -1 && existingIndex !== slotIndex) {
-        next[existingIndex] = next[slotIndex];
+      const prevSlots = quickSlotsRef.current;
+      const previousId = prevSlots[slotIndex];
+      const existingIndex = prevSlots.indexOf(instrumentId);
+      const prevCfg = previousId ? getInstrumentById(previousId) : null;
+      const nextCfg = getInstrumentById(instrumentId);
+
+      // Si on remplace un instrument mélodique qui a déjà des notes (ex. piste MIDI ou boucle)
+      // par un autre instrument mélodique non présent sur une autre touche, on bascule aussi le son de ses notes !
+      let reassignedCount = 0;
+      if (
+        replaceTrackNotes &&
+        previousId &&
+        previousId !== instrumentId &&
+        existingIndex === -1 &&
+        prevCfg?.kind === 'melodic' &&
+        nextCfg.kind === 'melodic'
+      ) {
+        const hasExistingNotes = eventsRef.current.some((ev) => ev.instrument === previousId);
+        if (hasExistingNotes) {
+          reassignedCount = eventsRef.current.filter((ev) => ev.instrument === previousId).length;
+          setUndoStack((stack) => [...stack.slice(-24), eventsRef.current]);
+          setEvents((prev) =>
+            prev.map((ev) => (ev.instrument === previousId ? { ...ev, instrument: instrumentId } : ev))
+          );
+        }
       }
-      next[slotIndex] = instrumentId;
-      return next;
-    });
-    setActiveSlotIndex(slotIndex);
 
-    const cfg = getInstrumentById(instrumentId);
-    const now = Date.now();
-    lastLiveDisplayRef.current = now;
-    setActiveDisplay({
-      primary: cfg.shortName,
-      secondary: cfg.description,
-      instrumentName: cfg.name,
-      timestamp: now,
-    });
-  }, []);
+      setQuickSlots((prev) => {
+        const next = [...prev];
+        const idx = next.indexOf(instrumentId);
+        if (idx !== -1 && idx !== slotIndex) {
+          next[idx] = next[slotIndex];
+        }
+        next[slotIndex] = instrumentId;
+        return next;
+      });
+      setActiveSlotIndex(slotIndex);
+
+      const now = Date.now();
+      lastLiveDisplayRef.current = now;
+      setActiveDisplay({
+        primary: nextCfg.shortName,
+        secondary:
+          reassignedCount > 0 && prevCfg
+            ? `${reassignedCount} notes de ${prevCfg.shortName} → ${nextCfg.name}`
+            : nextCfg.description,
+        instrumentName: nextCfg.name,
+        timestamp: now,
+      });
+    },
+    []
+  );
 
   const handleStutterChange = useCallback((active: boolean) => {
     void audioEngine.ensureStarted().then(() => {
@@ -5584,6 +5626,7 @@ export default function App() {
         quickSlots={quickSlots}
         activeInstrument={activeInstrument}
         sampleStatus={sampleStatus}
+        trackEventCounts={trackEventCounts}
         onPickInstrument={handlePickInstrument}
       />
 
