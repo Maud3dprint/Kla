@@ -214,8 +214,9 @@ function scoreVoicing(
   if (span >= 4) score += 4.5;
   if (span === 3 && minFretted <= 3) score += 1.5;
 
-  // 2. Prefer lower/mid neck positions and open strings
+  // 2. Prefer lower/mid neck positions and open strings (strong 1st-position bias on Ukulele frets 0..4)
   score += avgFret * 0.75;
+  if (kind === 'ukulele' && maxFretted > 4) score += (maxFretted - 4) * 3.5;
   if (maxFretted > 9) score += (maxFretted - 9) * 0.85;
   score -= openCount * 0.9;
 

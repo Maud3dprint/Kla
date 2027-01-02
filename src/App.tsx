@@ -6,6 +6,7 @@ import { audioEngine, SampleStatusMap } from './audio/AudioEngine';
 import { auth } from './firebase';
 import {
   ARP_MODES,
+  buildChordPinchPairs,
   CUSTOM_SAMPLE_SLOTS,
   DEFAULT_QUICK_SLOTS,
   DEFAULT_SECTIONS,
@@ -20,7 +21,9 @@ import {
   getScaleById,
   INSTRUMENTS,
   isValidSectionId,
+  MELODY_DOUBLE_MODES,
   normalizeSectionsList,
+  resolveMelodyDoubleNotes,
   SCALES,
   SLOT_CODES,
   STEP_REC_OPTIONS,
@@ -40,6 +43,7 @@ import {
   InstrumentId,
   KeyboardLayout,
   LooperNoteEvent,
+  MelodyDoubleMode,
   MelodySlot,
   NoteNotation,
   PresetGroove,
@@ -257,6 +261,7 @@ export default function App() {
 
   const [viewMode, setViewMode] = useState<AppViewMode>('play');
   const [arpMode, setArpMode] = useState<ArpMode>('off');
+  const [melodyDoubleMode, setMelodyDoubleMode] = useState<MelodyDoubleMode>('off');
   const [samplerPlaybackRate, setSamplerPlaybackRate] = useState<number>(1);
 
   const [activeDrumLane, setActiveDrumLane] = useState<DrumPadId>('kick');
@@ -503,6 +508,7 @@ export default function App() {
   const scaleRef = useRef(scale);
   const octaveRef = useRef(octaveShift);
   const arpModeRef = useRef(arpMode);
+  const melodyDoubleModeRef = useRef(melodyDoubleMode);
   const samplerRateRef = useRef(samplerPlaybackRate);
   const customSamplesRef = useRef(customSamples);
   const heldChordsRef = useRef<ChordSlot[]>([]);
@@ -554,6 +560,7 @@ export default function App() {
   scaleRef.current = scale;
   octaveRef.current = octaveShift;
   arpModeRef.current = arpMode;
+  melodyDoubleModeRef.current = melodyDoubleMode;
   samplerRateRef.current = samplerPlaybackRate;
   customSamplesRef.current = customSamples;
   viewModeRef.current = viewMode;
@@ -900,6 +907,15 @@ export default function App() {
         ev.velocity ?? 0.78,
         false
       );
+    } else if (ev.notes.length > 1) {
+      audioEngine.triggerChord(
+        ev.instrument,
+        ev.notes,
+        ev.duration || '8n',
+        time,
+        ev.velocity ?? 0.82,
+        false
+      );
     } else {
       audioEngine.triggerNote(
         ev.instrument,
@@ -945,6 +961,36 @@ export default function App() {
           recordEventIfArmed({
             step: currentStepRef.current,
             ...pulseEvent,
+          });
+        }
+        return;
+      }
+
+      if (mode === 'pinch') {
+        const pairs = buildChordPinchPairs(notes);
+        const pair = pairs[arpCounterRef.current % pairs.length];
+        arpCounterRef.current += 1;
+        if (pair.length > 1) {
+          audioEngine.triggerChord(inst, pair, '8n', undefined, 0.8, false);
+        } else if (pair[0]) {
+          audioEngine.triggerNote(inst, pair[0], '8n', undefined, 0.82, false);
+        }
+        const pairLabel = pair.map((n) => n.replace(/[0-9]/g, '')).join('+');
+        const pinchEvent: Omit<LooperNoteEvent, 'id' | 'step' | 'section'> = {
+          instrument: inst,
+          type: 'note',
+          notes: pair,
+          label: pairLabel,
+          fullLabel: `${pair.join('+')} · Arpège ${chord.symbol}`,
+          duration: '8n',
+          velocity: 0.8,
+        };
+        if (inStepRec) {
+          writeStepRecordEventRef.current?.(pinchEvent);
+        } else {
+          recordEventIfArmed({
+            step: currentStepRef.current,
+            ...pinchEvent,
           });
         }
         return;
@@ -2461,9 +2507,19 @@ export default function App() {
         const alreadyReleased = pendingReleaseCodesRef.current.has(slot.code);
         const inst = activeInstrumentRef.current;
         const cfg = getInstrumentById(inst);
-        const userPitched = transposeNote(slot.note, octaveRef.current);
+        const resolved = resolveMelodyDoubleNotes(
+          slot,
+          scaleRef.current,
+          inst,
+          octaveRef.current,
+          melodyDoubleModeRef.current
+        );
 
-        const actualPlayed = audioEngine.attackLiveNote(slot.code, inst, userPitched, 0.88);
+        const playedNotes =
+          resolved.preOffsetNotes.length > 1
+            ? audioEngine.attackLiveChord(slot.code, inst, resolved.preOffsetNotes, 0.84)
+            : [audioEngine.attackLiveNote(slot.code, inst, resolved.preOffsetNotes[0], 0.88)];
+
         if (alreadyReleased) {
           window.setTimeout(() => audioEngine.releaseLiveKey(slot.code), 160);
         } else {
@@ -2472,13 +2528,21 @@ export default function App() {
 
         const now = Date.now();
         const notation = noteNotationRef.current;
+        const primaryNote = playedNotes[0];
+        const isDouble = playedNotes.length >= 2;
+        const displayPrimary = isDouble
+          ? `${formatNoteLabel(playedNotes[0], notation, false)} + ${formatNoteLabel(playedNotes[1], notation, false)}`
+          : getMelodyPrimaryLabel(slot, notation);
+        const displaySecondary = isDouble
+          ? `${playedNotes.join(' + ')} · ${cfg.shortName}`
+          : notation === 'en'
+            ? `${primaryNote} (${formatNoteLabel(primaryNote, 'fr', false)}) · ${cfg.shortName}`
+            : `${primaryNote} · ${cfg.shortName}`;
+
         lastLiveDisplayRef.current = now;
         setActiveDisplay({
-          primary: getMelodyPrimaryLabel(slot, notation),
-          secondary:
-            notation === 'en'
-              ? `${actualPlayed} (${formatNoteLabel(actualPlayed, 'fr', false)}) · ${cfg.shortName}`
-              : `${actualPlayed} · ${cfg.shortName}`,
+          primary: displayPrimary,
+          secondary: displaySecondary,
           instrumentName: cfg.name,
           timestamp: now,
         });
@@ -2511,13 +2575,20 @@ export default function App() {
           }
         }
 
+        const eventLabel = isDouble
+          ? `${formatNoteLabel(playedNotes[0], 'fr', false)}+${formatNoteLabel(playedNotes[1], 'fr', false)}`
+          : slot.frenchLabel;
+        const eventFullLabel = isDouble
+          ? `${eventLabel} (${playedNotes.join(' + ')})`
+          : `${slot.frenchLabel} (${primaryNote})`;
+
         if (stepRecActiveRef.current && !isPlayingRef.current) {
           writeStepRecordEvent({
             instrument: inst,
             type: 'note',
-            notes: [actualPlayed],
-            label: slot.frenchLabel,
-            fullLabel: `${slot.frenchLabel} (${actualPlayed})`,
+            notes: playedNotes,
+            label: eventLabel,
+            fullLabel: eventFullLabel,
             duration: '8n',
             velocity: 0.82,
           });
@@ -2531,9 +2602,9 @@ export default function App() {
           step: currentStepRef.current,
           instrument: inst,
           type: 'note',
-          notes: [actualPlayed],
-          label: slot.frenchLabel,
-          fullLabel: `${slot.frenchLabel} (${actualPlayed})`,
+          notes: playedNotes,
+          label: eventLabel,
+          fullLabel: eventFullLabel,
           duration: '32n',
           velocity: 0.82,
         });
@@ -4997,7 +5068,16 @@ export default function App() {
       }
       for (const slot of scale.melody) {
         if (pressedCodes.has(slot.code)) {
-          liveNotes.push(transposeNote(slot.note, octaveShift + (instInfo.octaveOffset ?? 0)));
+          const resolved = resolveMelodyDoubleNotes(
+            slot,
+            scale,
+            activeInstrument,
+            octaveShift,
+            melodyDoubleMode
+          );
+          for (const n of resolved.finalNotes) {
+            liveNotes.push(n);
+          }
         }
       }
     }
@@ -5052,6 +5132,7 @@ export default function App() {
     events,
     hoveredGuideCue,
     isPlaying,
+    melodyDoubleMode,
     mutedTracks,
     octaveShift,
     pressedCodes,
@@ -5549,6 +5630,14 @@ export default function App() {
                     const info = ARP_MODES.find((m) => m.id === mode);
                     if (info) {
                       flashDisplay(`Accords : ${info.label}`, info.hint);
+                    }
+                  }}
+                  melodyDoubleMode={melodyDoubleMode}
+                  onChangeMelodyDoubleMode={(mode) => {
+                    setMelodyDoubleMode(mode);
+                    const info = MELODY_DOUBLE_MODES.find((m) => m.id === mode);
+                    if (info) {
+                      flashDisplay(`Mélodie : ${info.label}`, info.hint);
                     }
                   }}
                   samplerPlaybackRate={samplerPlaybackRate}

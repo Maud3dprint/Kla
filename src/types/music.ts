@@ -43,7 +43,9 @@ export type NoteNotation = 'fr' | 'en';
 
 export type AppViewMode = 'play' | 'midi';
 
-export type ArpMode = 'off' | 'up' | 'updown' | 'pulse';
+export type ArpMode = 'off' | 'up' | 'updown' | 'pinch' | 'pulse';
+
+export type MelodyDoubleMode = 'off' | 'open' | 'harmony';
 
 export type SectionId = string;
 

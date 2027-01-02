@@ -489,38 +489,45 @@ export function resolveChordGuidedStepFingering(
       .sort((a, b) => a.stringIndex - b.stringIndex);
   }
 
-  // 2. Arpeggio note event ("... · Arpège Am") -> pluck the exact string & fret from the chord shape!
-  if (ev.type === 'note' && ev.notes.length === 1) {
+  // 2. Arpeggio / 2-string pinch note event ("... · Arpège Am") -> pluck the exact string(s) & fret(s) from the chord shape!
+  if (ev.type === 'note' && ev.notes.length >= 1) {
     const arpChord = extractArpeggioChordSymbol(ev.fullLabel);
     if (!arpChord) return null;
 
     const shapeStrings = getChordShapeStrings(board, arpChord);
     if (!shapeStrings) return null;
 
-    const noteMidi = noteNameToMidi(ev.notes[0]);
-    if (noteMidi === null) return null;
-
     if (tracker.lastChord !== arpChord) {
       tracker.lastChord = arpChord;
       tracker.pcCursor = {};
     }
 
-    const pc = ((noteMidi % 12) + 12) % 12;
-    const matches = shapeStrings.filter((s) => s.pitchClass === pc);
-    if (matches.length === 0) return null;
+    const usedStrings = new Set<number>();
+    const solved: SolvedFretNote[] = [];
 
-    const idx = tracker.pcCursor[pc] ?? 0;
-    const chosen = matches[idx % matches.length];
-    tracker.pcCursor[pc] = (idx + 1) % matches.length;
+    for (const rawNote of ev.notes) {
+      const noteMidi = noteNameToMidi(rawNote);
+      if (noteMidi === null) continue;
+      const pc = ((noteMidi % 12) + 12) % 12;
+      const matches = shapeStrings.filter(
+        (s) => s.pitchClass === pc && !usedStrings.has(s.stringIndex)
+      );
+      if (matches.length === 0) continue;
 
-    return [
-      {
+      const idx = tracker.pcCursor[pc] ?? 0;
+      const chosen = matches[idx % matches.length];
+      tracker.pcCursor[pc] = (idx + 1) % matches.length;
+      usedStrings.add(chosen.stringIndex);
+
+      solved.push({
         stringIndex: chosen.stringIndex,
         fret: chosen.fret,
         midi: chosen.midi,
         octaveAdjusted: chosen.midi !== noteMidi,
-      },
-    ];
+      });
+    }
+
+    return solved.length > 0 ? solved.sort((a, b) => a.stringIndex - b.stringIndex) : null;
   }
 
   return null;

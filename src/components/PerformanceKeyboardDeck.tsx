@@ -11,6 +11,9 @@ import {
   getInstrumentById,
   getMelodyPrimaryLabel,
   getMelodySecondaryLabel,
+  MELODY_DOUBLE_MODES,
+  resolveMelodyDoubleNotes,
+  supportsMelodyDoubleNote,
   TECHNO_PADS,
   transposeNote,
 } from '../data/musicTheory';
@@ -22,6 +25,7 @@ import {
   DrumPadId,
   InstrumentId,
   KeyboardLayout,
+  MelodyDoubleMode,
   MelodySlot,
   NoteNotation,
   ScaleDefinition,
@@ -42,6 +46,8 @@ interface PerformanceKeyboardDeckProps {
   onChangeOctave: (delta: number) => void;
   arpMode: ArpMode;
   onChangeArpMode: (mode: ArpMode) => void;
+  melodyDoubleMode?: MelodyDoubleMode;
+  onChangeMelodyDoubleMode?: (mode: MelodyDoubleMode) => void;
   samplerPlaybackRate: number;
   onChangeSamplerPlaybackRate: (rate: number) => void;
   customSamples: Partial<Record<CustomSampleId, CustomSampleMeta>>;
@@ -95,6 +101,8 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
   onChangeOctave,
   arpMode,
   onChangeArpMode,
+  melodyDoubleMode = 'off',
+  onChangeMelodyDoubleMode,
   samplerPlaybackRate,
   onChangeSamplerPlaybackRate,
   customSamples,
@@ -468,8 +476,8 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
 
       {/* Ligne du bas : 8 Notes de Mélodie (ou 8 Batterie / 8 Bruitages enregistrés) */}
       <div className="flex-[1.1] min-h-0 flex flex-col gap-1 [@media(max-height:540px)]:gap-0.5 overflow-hidden">
-        <div className="shrink-0 flex items-center justify-between px-0.5">
-          <span className="text-[11px] [@media(max-height:540px)]:text-[9px] font-bold text-[#334155]">
+        <div className="shrink-0 flex items-center justify-between gap-2 px-0.5">
+          <span className="text-[11px] [@media(max-height:540px)]:text-[9px] font-bold text-[#334155] truncate">
             {isDrums
               ? `4. Batterie (${melodyKeysText})`
               : isTechno
@@ -478,6 +486,30 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                   ? `4. Bruitages (${melodyKeysText})`
                   : `4. Mélodie (${melodyKeysText})`}
           </span>
+          {onChangeMelodyDoubleMode && supportsMelodyDoubleNote(activeInstrument) && (
+            <div
+              className="flex items-center gap-0.5 bg-[#E6ECF2] p-0.5 rounded-lg border border-[#BDCAD7] shrink-0"
+              title="Jouer 1 note simple ou en double note (toujours dans la gamme)"
+            >
+              {MELODY_DOUBLE_MODES.map((m) => {
+                const active = melodyDoubleMode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => onChangeMelodyDoubleMode(m.id)}
+                    title={m.hint}
+                    style={active ? { backgroundColor: color, color: contrastText } : undefined}
+                    className={`px-2 [@media(max-height:540px)]:px-1.5 py-0.5 [@media(max-height:540px)]:py-0 rounded text-[10px] [@media(max-height:540px)]:text-[9px] transition-colors whitespace-nowrap cursor-pointer ${
+                      active ? 'font-bold' : 'font-semibold text-[#475569] hover:text-[#17212E]'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {isStylo && (
             <span className="text-[10px] font-semibold text-[#17212E] hidden sm:inline landscape-hide">
               Glissez votre doigt sur les touches pour l&apos;effet Stylophone
@@ -686,10 +718,14 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                 : scale.melody.map((slot, index) => {
                     const isPressed = pressedCodes.has(slot.code);
                     const keyLegend = keyboardLayout === 'qwerty' ? slot.qwertyLabel : slot.azertyLabel;
-                    const transposed = transposeNote(
-                      slot.note,
-                      octaveShift + (instInfo.octaveOffset ?? 0)
+                    const resolvedMel = resolveMelodyDoubleNotes(
+                      slot,
+                      scale,
+                      activeInstrument,
+                      octaveShift,
+                      melodyDoubleMode
                     );
+                    const transposed = resolvedMel.finalNotes[0];
                     const isRoot = slot.degree === 1 || slot.degree === 8;
                     const guideBadge = realInstrumentView
                       ? getMelodyKeyGuideBadge(transposed, realInstrumentView)
@@ -703,7 +739,7 @@ export const PerformanceKeyboardDeck: React.FC<PerformanceKeyboardDeckProps> = (
                         title={guideBadge ? guideBadge.tooltip : undefined}
                         onMouseEnter={() => {
                           if (realInstrumentView && onHoverGuideCue) {
-                            onHoverGuideCue([transposed], null);
+                            onHoverGuideCue(resolvedMel.finalNotes, null);
                           }
                         }}
                         onMouseLeave={() => {

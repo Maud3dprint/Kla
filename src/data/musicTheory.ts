@@ -6,6 +6,7 @@ import {
   InstrumentConfig,
   InstrumentId,
   LooperNoteEvent,
+  MelodyDoubleMode,
   MelodySlot,
   NoteNotation,
   PresetGroove,
@@ -585,7 +586,14 @@ export const ARP_MODES = [
   { id: 'off' as const, label: 'Normal', hint: 'Joue l’accord complet en une fois' },
   { id: 'up' as const, label: 'Arpège ↑', hint: 'Égrène les notes vers l’aigu en rythme' },
   { id: 'updown' as const, label: 'Arpège ↕', hint: 'Aller-retour fluide sur l’accord' },
+  { id: 'pinch' as const, label: '2 cordes', hint: 'Pince 2 cordes de l’accord ensemble (style fingerpicking)' },
   { id: 'pulse' as const, label: 'Rythme', hint: 'Rejoue l’accord en cadence tant que la touche est maintenue' },
+];
+
+export const MELODY_DOUBLE_MODES: Array<{ id: MelodyDoubleMode; label: string; hint: string }> = [
+  { id: 'off', label: 'Simple', hint: '1 seule note à la fois' },
+  { id: 'open', label: '+Corde vide', hint: 'Ajoute une corde à vide de la gamme (son profond et facile à jouer)' },
+  { id: 'harmony', label: '+Harmonie', hint: 'Ajoute la 2e note harmonique de la gamme (tierce jouable)' },
 ];
 
 export const MIDI_DURATION_OPTIONS = [
@@ -733,12 +741,230 @@ export function formatEventStepLabel(
   notation: NoteNotation
 ): string {
   if (ev.type === 'note' && ev.notes[0]) {
+    if (ev.notes.length >= 2 && ev.notes[1]) {
+      return `${formatNoteLabel(ev.notes[0], notation, false)}+${formatNoteLabel(ev.notes[1], notation, false)}`;
+    }
     return formatNoteLabel(ev.notes[0], notation, false);
   }
   if (ev.type === 'chord') {
     return formatChordSymbol(ev.label, notation, true);
   }
   return ev.label;
+}
+
+const NOTE_CLASS_TO_SEMITONE: Record<string, number> = {
+  C: 0,
+  'C#': 1,
+  Db: 1,
+  D: 2,
+  'D#': 3,
+  Eb: 3,
+  E: 4,
+  F: 5,
+  'F#': 6,
+  Gb: 6,
+  G: 7,
+  'G#': 8,
+  Ab: 8,
+  A: 9,
+  'A#': 10,
+  Bb: 10,
+  B: 11,
+};
+
+function parseNoteToMidiLocal(note: string): number | null {
+  const m = note.match(/^([A-G][#b]?)(-?\d)$/);
+  if (!m) return null;
+  const pc = NOTE_CLASS_TO_SEMITONE[m[1]];
+  if (pc === undefined) return null;
+  return (parseInt(m[2], 10) + 1) * 12 + pc;
+}
+
+const OPEN_STRINGS_BY_INSTRUMENT: Partial<Record<InstrumentId, number[]>> = {
+  ukulele: [67, 60, 64, 69], // G4, C4, E4, A4
+  guitar: [40, 45, 50, 55, 59, 64], // E2..E4
+  guitar_nylon: [40, 45, 50, 55, 59, 64],
+  guitar_electric: [40, 45, 50, 55, 59, 64],
+  synth_bass: [28, 33, 38, 43], // E1..G2
+  violin: [55, 62, 69, 76], // G3..E5
+  cello: [36, 43, 50, 57], // C2..A3
+};
+
+const DOUBLE_NOTE_DISABLED_INSTRUMENTS = new Set<InstrumentId>([
+  'drums',
+  'techno_kick',
+  'sampler',
+  'flute',
+  'sax',
+  'trumpet',
+  'trombone',
+  'stylophone',
+]);
+
+export function supportsMelodyDoubleNote(instrumentId: InstrumentId): boolean {
+  return !DOUBLE_NOTE_DISABLED_INSTRUMENTS.has(instrumentId);
+}
+
+/**
+ * Compute 1 or 2 scale-faithful, ergonomically playable notes for a melody key press.
+ * - 'off': single melody note
+ * - 'open': melody note + an in-scale open string (or scale tonic/fifth drone on keyboards/kalimba)
+ * - 'harmony': melody note + its diatonic 3rd inside the active scale
+ */
+export function resolveMelodyDoubleNotes(
+  slot: MelodySlot,
+  scale: ScaleDefinition,
+  instrumentId: InstrumentId,
+  octaveShift: number,
+  mode: MelodyDoubleMode
+): { preOffsetNotes: string[]; finalNotes: string[] } {
+  const cfg = getInstrumentById(instrumentId);
+  const instOctave = cfg.octaveOffset ?? 0;
+  const basePreOffset = transposeNote(slot.note, octaveShift);
+  const baseFinal = transposeNote(basePreOffset, instOctave);
+
+  if (mode === 'off' || !supportsMelodyDoubleNote(instrumentId)) {
+    return { preOffsetNotes: [basePreOffset], finalNotes: [baseFinal] };
+  }
+
+  let mainMidi = parseNoteToMidiLocal(baseFinal);
+  if (mainMidi === null) {
+    return { preOffsetNotes: [basePreOffset], finalNotes: [baseFinal] };
+  }
+
+  // On Ukulele, keep the melody note in the natural 1st-position range (C4..C5) so double-notes stay on frets 0..4
+  if (instrumentId === 'ukulele') {
+    while (mainMidi < 60) mainMidi += 12;
+    while (mainMidi > 72) mainMidi -= 12;
+  }
+
+  const scaleMidis = scale.melody
+    .map((m) => parseNoteToMidiLocal(m.note))
+    .filter((m): m is number => m !== null);
+  const scalePcs = new Set(scaleMidis.map((m) => ((m % 12) + 12) % 12));
+  const tonicPc = scaleMidis[0] !== undefined ? ((scaleMidis[0] % 12) + 12) % 12 : 0;
+  const fifthPc = scaleMidis[4] !== undefined ? ((scaleMidis[4] % 12) + 12) % 12 : (tonicPc + 7) % 12;
+  const mainPc = ((mainMidi % 12) + 12) % 12;
+
+  let companionMidi: number | null = null;
+
+  if (mode === 'open') {
+    const openStrings = OPEN_STRINGS_BY_INSTRUMENT[instrumentId];
+    if (openStrings && openStrings.length > 0) {
+      // Strictly keep open strings that belong to the active scale AND differ from the melody note
+      const validOpen = openStrings.filter((om) => {
+        const pc = ((om % 12) + 12) % 12;
+        return scalePcs.has(pc) && pc !== mainPc;
+      });
+      if (validOpen.length > 0) {
+        let bestMidi = validOpen[0];
+        let bestScore = Infinity;
+        for (const om of validOpen) {
+          const pc = ((om % 12) + 12) % 12;
+          const semitoneDiff = Math.abs(mainMidi - om);
+          const pcDist = Math.min((mainPc - pc + 12) % 12, (pc - mainPc + 12) % 12);
+          let score = Math.abs(semitoneDiff - 5) * 0.6;
+          // Strongly prefer the scale's tonic or fifth open string as a musical drone
+          if (pc === tonicPc) score -= 4.5;
+          else if (pc === fifthPc) score -= 3.2;
+          // Avoid picking the exact physical string where mainMidi naturally sits in 1st position (frets 1..4)
+          if (mainMidi - om >= 1 && mainMidi - om <= 4) score += 9;
+          // Avoid harsh 1-semitone minor-2nd clash when another in-scale open string exists
+          if (pcDist === 1) score += 10;
+          if (semitoneDiff === 0) score += 12;
+          // On bowed strings (violin/cello), strongly prefer an adjacent string distance (~5-7 semitones)
+          if ((instrumentId === 'violin' || instrumentId === 'cello') && semitoneDiff > 10) {
+            score += 8;
+          }
+          if (score < bestScore) {
+            bestScore = score;
+            bestMidi = om;
+          }
+        }
+        companionMidi = bestMidi;
+      }
+    }
+
+    // Fallback for keyboards / kalimba / harp / synths: scale tonic (or fifth) drone comfortably below melody
+    if (companionMidi === null) {
+      const targetPc = mainPc === tonicPc ? fifthPc : tonicPc;
+      let drone = mainMidi - ((mainPc - targetPc + 12) % 12);
+      if (drone === mainMidi) drone -= 12;
+      if (mainMidi - drone < 3) drone -= 12;
+      if (mainMidi - drone > 10) drone += 12;
+      companionMidi = drone;
+    }
+  } else if (mode === 'harmony') {
+    // Diatonic 3rd inside the active scale (2 scale degrees up from the melody note)
+    const baseMel = scale.melody;
+    const degIdx = slot.index % 7;
+    const thirdSlot = baseMel[(degIdx + 2) % 7];
+    const thirdRefMidi = thirdSlot ? parseNoteToMidiLocal(thirdSlot.note) : null;
+    if (thirdRefMidi !== null) {
+      const thirdPc = ((thirdRefMidi % 12) + 12) % 12;
+      const upInterval = (thirdPc - mainPc + 12) % 12 || 12;
+      let harmMidi = mainMidi + upInterval;
+      // Keep Ukulele harmony in 1st position (C4..C#5, frets 0..4) by using the diatonic 3rd/6th inversion when near top
+      if (instrumentId === 'ukulele' && harmMidi > 73) {
+        harmMidi -= 12;
+      }
+      companionMidi = harmMidi;
+    }
+  }
+
+  if (companionMidi === null || companionMidi === mainMidi) {
+    const finalMain = midiToNote(mainMidi);
+    const preMain = midiToNote(mainMidi - instOctave * 12);
+    return { preOffsetNotes: [preMain], finalNotes: [finalMain] };
+  }
+
+  const finalNotes = [midiToNote(mainMidi), midiToNote(companionMidi)];
+  const preOffsetNotes = [
+    midiToNote(mainMidi - instOctave * 12),
+    midiToNote(companionMidi - instOctave * 12),
+  ];
+  return { preOffsetNotes, finalNotes };
+}
+
+/**
+ * Build a musical 4-step 2-string pinch pattern (fingerpicking) from a chord's 4 notes.
+ * Every step pairs 2 distinct pitches from the chord so it sounds rich on Ukulele, Guitar, Piano, and Kalimba.
+ */
+export function buildChordPinchPairs(notes: string[]): string[][] {
+  if (notes.length <= 1) return [notes];
+  if (notes.length === 2) return [[notes[0], notes[1]]];
+
+  const uniqueDistinctPair = (a: string, b: string, fallbacks: Array<[string, string]>): string[] => {
+    if (a !== b) return [a, b];
+    for (const [fa, fb] of fallbacks) {
+      if (fa !== fb) return [fa, fb];
+    }
+    return [a];
+  };
+
+  const n0 = notes[0];
+  const n1 = notes[1];
+  const n2 = notes[2] ?? notes[1];
+  const n3 = notes[3] ?? notes[notes.length - 1];
+
+  return [
+    uniqueDistinctPair(n0, n3, [
+      [n0, n2],
+      [n1, n3],
+    ]),
+    uniqueDistinctPair(n1, n2, [
+      [n1, n3],
+      [n0, n2],
+    ]),
+    uniqueDistinctPair(n1, n3, [
+      [n0, n2],
+      [n1, n2],
+    ]),
+    uniqueDistinctPair(n0, n2, [
+      [n2, n3],
+      [n1, n3],
+    ]),
+  ];
 }
 
 /** Affiche le nom de la gamme avec son équivalent anglais si mode EN actif */
