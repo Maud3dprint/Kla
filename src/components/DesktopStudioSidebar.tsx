@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Cloud,
   CloudOff,
+  FilePlus2,
   FolderOpen,
   Laptop,
   Loader2,
@@ -38,6 +39,7 @@ interface DesktopStudioSidebarProps {
   currentSongId: string | null;
   currentSongName: string;
   onSaveCurrentSong: () => void;
+  onNewBlankSong: () => void;
   onLoadSong: (song: SavedSong) => void;
   onOpenSongsModal: () => void;
 }
@@ -64,6 +66,7 @@ export const DesktopStudioSidebar: React.FC<DesktopStudioSidebarProps> = ({
   currentSongId,
   currentSongName,
   onSaveCurrentSong,
+  onNewBlankSong,
   onLoadSong,
   onOpenSongsModal,
 }) => {
@@ -237,6 +240,15 @@ export const DesktopStudioSidebar: React.FC<DesktopStudioSidebarProps> = ({
           <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
+              onClick={onNewBlankSong}
+              title="Démarrer un nouveau morceau vierge"
+              className="h-6 px-1.5 rounded-md bg-[#EFF3F7] hover:bg-[#DFE7EF] border border-[#BDCAD7] text-[10px] font-bold text-[#17212E] flex items-center gap-0.5 cursor-pointer"
+            >
+              <FilePlus2 className="w-2.5 h-2.5 text-[#0284C7]" />
+              <span>Nouveau</span>
+            </button>
+            <button
+              type="button"
               onClick={onSaveCurrentSong}
               title={`Sauvegarder « ${currentSongName} »`}
               className="h-6 px-2 rounded-md bg-[#059669] hover:bg-[#047857] text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer"
@@ -253,6 +265,17 @@ export const DesktopStudioSidebar: React.FC<DesktopStudioSidebarProps> = ({
               WAV
             </button>
           </div>
+        </div>
+
+        <div className="shrink-0 text-[10px] text-[#475569] flex items-center justify-between gap-1 px-0.5">
+          <span className="truncate">
+            En cours : <strong className="text-[#17212E]">{currentSongName}</strong>
+          </span>
+          {!currentSongId && (
+            <span className="px-1.5 py-0.5 rounded bg-[#E0F2FE] text-[#0369A1] font-semibold shrink-0">
+              Vierge
+            </span>
+          )}
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto space-y-1 pr-0.5">

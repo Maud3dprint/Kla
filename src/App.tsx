@@ -21,7 +21,6 @@ import {
   INSTRUMENTS,
   isValidSectionId,
   normalizeSectionsList,
-  PRESET_GROOVES,
   SCALES,
   SLOT_CODES,
   STEP_REC_OPTIONS,
@@ -225,11 +224,6 @@ function loadSavedSession(): SavedSession | null {
   }
 }
 
-const DEFAULT_EVENTS: LooperNoteEvent[] = PRESET_GROOVES[0].events.map((e, i) => ({
-  ...e,
-  id: `init-${i}`,
-}));
-
 const DRUM_COMBOS: Array<{ pads: DrumPadId[]; label: string }> = [
   { pads: ['kick', 'hihat'], label: 'Base rythme' },
   { pads: ['snare', 'clap'], label: 'Temps fort' },
@@ -281,30 +275,21 @@ export default function App() {
   const [currentStep, setCurrentStep] = useState<number>(0);
 
   // Mode Sections dynamiques (A, B, C, D, E, F… illimitées) + Arrangeur de morceau
-  const [sections, setSections] = useState<SectionId[]>(() =>
-    normalizeSectionsList(
-      saved?.sections,
-      saved ? saved.events : DEFAULT_EVENTS,
-      saved?.arrangement
-    )
-  );
-  const [sectionLabels, setSectionLabels] = useState<Partial<Record<SectionId, string>>>(
-    () => saved?.sectionLabels ?? {}
-  );
-  const [arrangement, setArrangement] = useState<SectionId[]>(() => saved?.arrangement ?? []);
+  // Toujours démarrer sur un nouveau morceau vierge ; les anciens morceaux restent accessibles dans « Mes morceaux »
+  const [sections, setSections] = useState<SectionId[]>(() => [...DEFAULT_SECTIONS]);
+  const [sectionLabels, setSectionLabels] = useState<Partial<Record<SectionId, string>>>({});
+  const [arrangement, setArrangement] = useState<SectionId[]>([]);
   const [activeSection, setActiveSection] = useState<SectionId>('A');
   const [playingSection, setPlayingSection] = useState<SectionId>('A');
   const [playingOrderIdx, setPlayingOrderIdx] = useState<number>(0);
-  const [chainSections, setChainSections] = useState<boolean>(saved?.chainSections ?? false);
+  const [chainSections, setChainSections] = useState<boolean>(false);
   const [arrangerOpen, setArrangerOpen] = useState<boolean>(false);
 
   // Mode Pas à pas (enregistrement calme sans défilement)
   const [stepRecActive, setStepRecActive] = useState<boolean>(false);
   const [stepRecSpan, setStepRecSpan] = useState<StepRecSpan>(2); // ½ temps (2 cases) par défaut
 
-  const [events, setEvents] = useState<LooperNoteEvent[]>(
-    saved ? saved.events : DEFAULT_EVENTS
-  );
+  const [events, setEvents] = useState<LooperNoteEvent[]>([]);
   const [undoStack, setUndoStack] = useState<
     Array<LooperNoteEvent[] | { events: LooperNoteEvent[]; cursorStep: number; section: SectionId }>
   >([]);
@@ -312,14 +297,12 @@ export default function App() {
   const [trackVolumes, setTrackVolumes] = useState<Partial<Record<InstrumentId, number>>>(
     saved?.trackVolumes ?? {}
   );
-  const [trackFx, setTrackFx] = useState<Partial<Record<InstrumentId, TrackFxSettings>>>(
-    saved?.trackFx ?? {}
-  );
+  const [trackFx, setTrackFx] = useState<Partial<Record<InstrumentId, TrackFxSettings>>>({});
 
   // Multi-song management & WAV export
   const [savedSongs, setSavedSongs] = useState<SavedSong[]>(() => loadSavedSongs());
   const [currentSongId, setCurrentSongId] = useState<string | null>(null);
-  const [currentSongName, setCurrentSongName] = useState<string>(saved?.songName ?? 'Ma boucle');
+  const [currentSongName, setCurrentSongName] = useState<string>('Nouveau morceau');
   const [isExportingWav, setIsExportingWav] = useState<boolean>(false);
   const [exportProgress, setExportProgress] = useState<number>(0);
   const [exportError, setExportError] = useState<string>('');
@@ -330,9 +313,9 @@ export default function App() {
   const customBlobsRef = useRef<Partial<Record<CustomSampleId, Blob>>>({});
 
   const [fx, setFx] = useState<FxState>({
-    bpm: saved?.bpm ?? 86,
-    reverb: saved?.reverb ?? 32,
-    filter: saved?.filter ?? 100,
+    bpm: 100,
+    reverb: 24,
+    filter: 100,
     stutterActive: false,
     filterRiseActive: false,
     styloGlide: true,
@@ -3806,28 +3789,32 @@ export default function App() {
         }
       );
 
+      let initialWorkspaceSeen = false;
       unsubWorkspace = subscribeCloudWorkspace(
         verifiedUid,
         (remote) => {
-          if (!remote) return;
+          if (!remote) {
+            initialWorkspaceSeen = true;
+            return;
+          }
           setLastRemoteWorkspace(remote);
+          // Ne jamais recharger automatiquement un ancien morceau à l'ouverture :
+          // on laisse toujours démarrer sur un nouveau morceau vierge.
+          if (!initialWorkspaceSeen) {
+            initialWorkspaceSeen = true;
+            lastAppliedRemoteRevRef.current = Math.max(
+              lastAppliedRemoteRevRef.current,
+              remote.clientRev
+            );
+            lastPushedRevRef.current = Math.max(lastPushedRevRef.current, remote.clientRev);
+            return;
+          }
+
           const isFromOtherWrite =
             remote.clientRev !== lastPushedRevRef.current &&
             remote.clientRev > lastAppliedRemoteRevRef.current;
 
           if (!isFromOtherWrite) return;
-
-          // If THIS device currently has an empty loop (ex: fresh phone login) and the cloud has a real song,
-          // load it automatically so the PC's song appears immediately on the phone!
-          if (eventsRef.current.length === 0 && remote.events.length > 0) {
-            lastAppliedRemoteRevRef.current = remote.clientRev;
-            lastPushedRevRef.current = Math.max(lastPushedRevRef.current, remote.clientRev);
-            applyWorkspacePayloadRef.current?.(remote, `Reçu de ${remote.deviceLabel}`);
-            setPendingRemoteWorkspace(null);
-            setSyncStatus('synced');
-            setSyncMessage(`Reçu de ${remote.deviceLabel}`);
-            return;
-          }
 
           if (remote.clientRev > lastPushedRevRef.current) {
             setPendingRemoteWorkspace(remote);
@@ -3931,12 +3918,8 @@ export default function App() {
     if (!verifiedUid || profileReadyUid !== verifiedUid || !autoCloudSync || isPlaying || isRecording) {
       return;
     }
-    // Never overwrite a non-empty remote song on first login from an empty phone
-    if (
-      currentWorkspacePayload.events.length === 0 &&
-      lastRemoteWorkspace &&
-      lastRemoteWorkspace.events.length > 0
-    ) {
+    // Ne jamais pousser automatiquement un nouveau morceau encore vide vers le cloud
+    if (currentWorkspacePayload.events.length === 0) {
       return;
     }
     const hash = JSON.stringify(currentWorkspacePayload);
@@ -4205,11 +4188,22 @@ export default function App() {
   );
 
   const handleNewBlankSong = useCallback(() => {
+    stopTransport();
     setUndoStack((stack) => [...stack.slice(-24), eventsRef.current]);
     setEvents([]);
     setMutedTracks({});
+    setTrackFx({});
+    INSTRUMENTS.forEach((inst) => {
+      audioEngine.setTrackFx(inst.id, DEFAULT_TRACK_FX);
+    });
+    setFx((prev) => ({
+      ...prev,
+      bpm: 100,
+      reverb: 24,
+      filter: 100,
+    }));
     setCurrentSongId(null);
-    setCurrentSongName(`Nouveau morceau ${savedSongs.length + 1}`);
+    setCurrentSongName('Nouveau morceau');
     setSections([...DEFAULT_SECTIONS]);
     sectionsRef.current = [...DEFAULT_SECTIONS];
     setSectionLabels({});
@@ -4223,7 +4217,8 @@ export default function App() {
     playingOrderIdxRef.current = 0;
     setChainSections(false);
     chainSectionsRef.current = false;
-  }, [savedSongs.length]);
+    flashDisplay('Nouveau', 'Grille vierge prête à composer');
+  }, [flashDisplay, stopTransport]);
 
   const handleLoadPreset = useCallback(
     (preset: PresetGroove) => {
@@ -5565,6 +5560,7 @@ export default function App() {
               currentSongId={currentSongId}
               currentSongName={currentSongName}
               onSaveCurrentSong={() => handleSaveCurrentSong(false)}
+              onNewBlankSong={handleNewBlankSong}
               onLoadSong={handleLoadSong}
               onOpenSongsModal={() => setSongsModalOpen(true)}
             />
