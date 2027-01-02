@@ -23,7 +23,12 @@ import {
   solvePlayableStepFingering,
   StringInstrumentKind,
 } from './fretboardFingering';
-import { findKalimbaTineForNote } from './realInstrumentGuide';
+import {
+  ArpeggioChordTracker,
+  extractArpeggioChordSymbol,
+  findKalimbaTineForNote,
+  resolveChordGuidedStepFingering,
+} from './realInstrumentGuide';
 
 export interface TablatureSectionBlock {
   section: SectionId;
@@ -97,7 +102,7 @@ const STRING_TUNINGS: Partial<Record<InstrumentId, StringTuning>> = {
   ukulele: {
     kind: 'ukulele',
     styleLabel: 'Tablature Ukulélé 4 cordes',
-    tuningLabel: 'Accordage standard : G C E A · Doigtés réalistes (écart max 3–4 cases)',
+    tuningLabel: 'Accordage standard : G C E A · 1re position (cases 0–4, doigtés réalistes)',
     strings: [
       { label: 'A', openMidi: 69 }, // A4
       { label: 'E', openMidi: 64 }, // E4
@@ -169,12 +174,27 @@ function buildChordHeader(
   const prefix = ' '.repeat(prefixWidth);
   let line = prefix;
   let hasAny = false;
+  let lastShownChord: string | null = null;
   for (let step = 0; step < 16; step++) {
     if (step % 4 === 0 && step > 0) line += ' ';
-    const chord = events.find((e) => e.step === step && e.type === 'chord');
+    const stepEvs = events.filter((e) => e.step === step);
+    const chord = stepEvs.find((e) => e.type === 'chord');
+    let labelToShow: string | null = null;
     if (chord) {
+      labelToShow = chord.label;
+      lastShownChord = chord.label;
+    } else {
+      const arpEv = stepEvs.find((e) => e.type === 'note' && extractArpeggioChordSymbol(e.fullLabel));
+      const arpSym = arpEv ? extractArpeggioChordSymbol(arpEv.fullLabel) : null;
+      if (arpSym && arpSym !== lastShownChord) {
+        labelToShow = arpSym;
+        lastShownChord = arpSym;
+      }
+    }
+
+    if (labelToShow) {
       hasAny = true;
-      line += padCell(chord.label, cellWidth, ' ');
+      line += padCell(labelToShow, cellWidth, ' ');
     } else {
       line += ' '.repeat(cellWidth);
     }
@@ -193,23 +213,32 @@ function buildStringTabLines(
 
   const openStrings = tuning.strings.map((s) => s.openMidi);
   let prevHandFret: number | null = null;
+  const arpTracker: ArpeggioChordTracker = { lastChord: null, pcCursor: {} };
 
   for (let step = 0; step < 16; step++) {
     const stepEvs = events.filter((e) => e.step === step);
     if (stepEvs.length === 0) continue;
 
-    const midis = stepEvs
-      .flatMap((e) => e.notes)
-      .map(noteToMidi)
-      .filter((m): m is number => m !== null)
-      .sort((a, b) => a - b);
+    const chordGuided =
+      tuning.kind === 'guitar' || tuning.kind === 'ukulele'
+        ? resolveChordGuidedStepFingering(tuning.kind, stepEvs, arpTracker)
+        : null;
 
-    const solved = solvePlayableStepFingering(midis, {
-      openStrings,
-      maxFret: tuning.maxFret,
-      instrumentKind: tuning.kind,
-      prevHandFret,
-    });
+    const solved =
+      chordGuided ??
+      solvePlayableStepFingering(
+        stepEvs
+          .flatMap((e) => e.notes)
+          .map(noteToMidi)
+          .filter((m): m is number => m !== null)
+          .sort((a, b) => a - b),
+        {
+          openStrings,
+          maxFret: tuning.maxFret,
+          instrumentKind: tuning.kind,
+          prevHandFret,
+        }
+      );
 
     const center = getHandCenterFret(solved);
     if (center !== null) prevHandFret = center;

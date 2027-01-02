@@ -112,6 +112,7 @@ import {
 import { decodeShareInputToWorkspace, extractShareToken } from './utils/shareLinkSync';
 import { RealInstrumentBoard } from './components/RealInstrumentBoard';
 import {
+  extractArpeggioChordSymbol,
   getDefaultRealInstrumentView,
   midiToFrenchNote,
   noteNameToMidi,
@@ -5027,6 +5028,8 @@ export default function App() {
         for (const ev of chosen) {
           if (ev.type === 'chord' && !stepChord) {
             stepChord = ev.label;
+          } else if (ev.type === 'note' && !stepChord) {
+            stepChord = extractArpeggioChordSymbol(ev.fullLabel);
           }
           for (const n of ev.notes) {
             stepNotes.push(n);

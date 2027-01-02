@@ -793,6 +793,44 @@ const MINOR_CHORD_SPECS: Array<{ degree: number; quality: 'maj' | 'min'; roman: 
   { degree: 6, quality: 'maj', roman: 'VII' },
 ];
 
+/** Authentic 1st-position soprano Ukulele chord shapes ordered [G4, C4, E4, A4] (frets 0..4, Ab = 5-3-4-3) */
+const UKULELE_FIRST_POS_SHAPES: Record<string, [number, number, number, number]> = {
+  C: [0, 0, 0, 3],
+  Cm: [0, 3, 3, 3],
+  'C#': [1, 1, 1, 4],
+  Db: [1, 1, 1, 4],
+  'C#m': [1, 1, 0, 4],
+  Dbm: [1, 1, 0, 4],
+  D: [2, 2, 2, 0],
+  Dm: [2, 2, 1, 0],
+  'D#': [0, 3, 3, 1],
+  Eb: [0, 3, 3, 1],
+  'D#m': [3, 3, 2, 1],
+  Ebm: [3, 3, 2, 1],
+  E: [4, 4, 4, 2],
+  Em: [0, 4, 3, 2],
+  F: [2, 0, 1, 0],
+  Fm: [1, 0, 1, 3],
+  'F#': [3, 1, 2, 1],
+  Gb: [3, 1, 2, 1],
+  'F#m': [2, 1, 2, 0],
+  Gbm: [2, 1, 2, 0],
+  G: [0, 2, 3, 2],
+  Gm: [0, 2, 3, 1],
+  'G#': [5, 3, 4, 3],
+  Ab: [5, 3, 4, 3],
+  'G#m': [4, 3, 4, 2],
+  Abm: [4, 3, 4, 2],
+  A: [2, 1, 0, 0],
+  Am: [2, 0, 0, 0],
+  'A#': [3, 2, 1, 1],
+  Bb: [3, 2, 1, 1],
+  'A#m': [3, 1, 1, 1],
+  Bbm: [3, 1, 1, 1],
+  B: [4, 3, 2, 2],
+  Bm: [4, 2, 2, 2],
+};
+
 function buildScale(bp: ScaleBlueprint): ScaleDefinition {
   const intervals = bp.mode === 'major' ? MAJOR_INTERVALS : MINOR_INTERVALS;
   const chordSpecs = bp.mode === 'major' ? MAJOR_CHORD_SPECS : MINOR_CHORD_SPECS;
@@ -814,23 +852,33 @@ function buildScale(bp: ScaleBlueprint): ScaleDefinition {
       midiToNote(chordRoot + 12 + third),
     ];
 
-    // Soprano high-G ukulele voicing right in the authentic C4..C5 sweet spot!
-    let ukeRoot = chordRoot + 12;
-    while (ukeRoot > 67) ukeRoot -= 12;
-    while (ukeRoot < 60) ukeRoot += 12;
-    const ukuleleNotes = [
-      midiToNote(ukeRoot + fifth), // High re-entrant top string
-      midiToNote(ukeRoot),
-      midiToNote(ukeRoot + third),
-      midiToNote(ukeRoot + 12),
-    ];
-
     const rawClass = midiToNoteClass(chordRoot);
     const displayRoot = bp.useFlats && FLAT_DISPLAY_SYMBOLS[rawClass] ? FLAT_DISPLAY_SYMBOLS[rawClass] : rawClass;
     const frenchRoot = FRENCH_NOTES[rawClass] || displayRoot;
     const symbol = spec.quality === 'min' ? `${displayRoot}m` : displayRoot;
     const frenchName = spec.quality === 'min' ? `${frenchRoot} Mineur` : `${frenchRoot} Majeur`;
     const shortFrench = spec.quality === 'min' ? `${frenchRoot} min` : `${frenchRoot} maj`;
+
+    // Authentic 1st-position high-G soprano ukulele voicing (G4-C4-E4-A4, frets 0..4)
+    const ukeOpenMidi: [number, number, number, number] = [67, 60, 64, 69];
+    const ukeShape = UKULELE_FIRST_POS_SHAPES[symbol];
+    let ukuleleNotes: string[];
+    if (ukeShape) {
+      ukuleleNotes = ukeShape.map((fret, idx) => midiToNote(ukeOpenMidi[idx] + fret));
+    } else {
+      const foldToFirstPos = (m: number) => {
+        let v = m;
+        while (v < 60) v += 12;
+        while (v > 73) v -= 12;
+        return v;
+      };
+      ukuleleNotes = [
+        midiToNote(foldToFirstPos(chordRoot + fifth)),
+        midiToNote(foldToFirstPos(chordRoot)),
+        midiToNote(foldToFirstPos(chordRoot + third)),
+        midiToNote(foldToFirstPos(chordRoot + 12)),
+      ];
+    }
 
     return {
       index,

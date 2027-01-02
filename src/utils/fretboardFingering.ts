@@ -246,10 +246,14 @@ function getCandidatesForMidi(
   rawMidi: number,
   openStrings: number[],
   maxFret: number,
-  allowOctaveVariants: boolean
+  allowOctaveVariants: boolean,
+  kind: StringInstrumentKind
 ): CandidatePos[] {
   const minOpen = Math.min(...openStrings);
-  const maxPlayable = Math.max(...openStrings) + maxFret;
+  const rawMaxPlayable = Math.max(...openStrings) + maxFret;
+  // Standard soprano ukulele (G4-C4-E4-A4): frets 0..4 already span a full chromatic octave+ (C4..C#5 = 60..73).
+  // Fold notes above C#5 into 1st position so arpeggios/chords use all 4 strings on frets 0..4 instead of shooting up string A (frets 5..12).
+  const maxPlayable = kind === 'ukulele' ? Math.min(rawMaxPlayable, 73) : rawMaxPlayable;
 
   let baseMidi = rawMidi;
   let forcedShift = false;
@@ -307,7 +311,7 @@ function searchExactPlayableVoicing(
   if (midis.length === 0 || midis.length > openStrings.length) return null;
 
   const candidateLists = midis.map((m) =>
-    getCandidatesForMidi(m, openStrings, maxFret, allowOctaveVariants)
+    getCandidatesForMidi(m, openStrings, maxFret, allowOctaveVariants, kind)
   );
   if (candidateLists.some((list) => list.length === 0)) return null;
 

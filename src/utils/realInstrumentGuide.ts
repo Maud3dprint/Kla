@@ -1,5 +1,6 @@
-import { InstrumentId } from '../types/music';
+import { InstrumentId, LooperNoteEvent } from '../types/music';
 import {
+  SolvedFretNote,
   solvePlayableKalimbaTines,
   solvePlayableKeyboardHands,
   solvePlayableStepFingering,
@@ -290,7 +291,8 @@ export function findBestFretForNote(
   if (rawMidi === null) return null;
   const spec = FRETBOARD_SPECS[board];
   const minOpen = Math.min(...spec.strings.map((s) => s.openMidi));
-  const maxPlayable = Math.max(...spec.strings.map((s) => s.openMidi)) + spec.fretCount;
+  const rawMaxPlayable = Math.max(...spec.strings.map((s) => s.openMidi)) + spec.fretCount;
+  const maxPlayable = board === 'ukulele' ? Math.min(rawMaxPlayable, 73) : rawMaxPlayable;
 
   let midi = rawMidi;
   while (midi < minOpen) midi += 12;
@@ -399,6 +401,129 @@ export function resolveFretboardPositions(
   });
 
   return { positions, mutedStringIndices: [], shapeCode: null };
+}
+
+/** Extract chord symbol from an arpeggio event fullLabel (e.g. "A4 · Arpège Am" -> "Am") */
+export function extractArpeggioChordSymbol(fullLabel?: string | null): string | null {
+  if (!fullLabel) return null;
+  const match = fullLabel.match(/Arp[eè]ge\s+([A-G][#b]?m?(?:maj7|7|dim|sus[24]|add9)?)/i);
+  return match ? match[1].trim() : null;
+}
+
+/** Look up chord diagram frets in physical low-to-high string order (G-C-E-A for ukulele, E-A-D-G-B-e for guitar) */
+function getChordShapeStrings(
+  board: 'guitar' | 'ukulele',
+  chordSymbol: string
+): Array<SolvedFretNote & { pitchClass: number }> | null {
+  const clean = chordSymbol.trim();
+  if (!clean) return null;
+  const dict = board === 'guitar' ? GUITAR_CHORD_SHAPES : UKULELE_CHORD_SHAPES;
+  const stripped = clean.replace(/maj7|7|sus2|sus4|add9/g, '');
+  const baseKey = dict[clean] ? clean : dict[stripped] ? stripped : null;
+  if (!baseKey) return null;
+
+  const spec = FRETBOARD_SPECS[board];
+  const lowToHigh = dict[baseKey];
+  const len = spec.strings.length;
+  const out: Array<SolvedFretNote & { pitchClass: number }> = [];
+
+  lowToHigh.forEach((fret, lowIdx) => {
+    if (fret < 0) return;
+    const displayIdx = len - 1 - lowIdx;
+    const str = spec.strings[displayIdx];
+    if (!str) return;
+    const midi = str.openMidi + fret;
+    out.push({
+      stringIndex: displayIdx,
+      fret,
+      midi,
+      octaveAdjusted: false,
+      pitchClass: ((midi % 12) + 12) % 12,
+    });
+  });
+
+  return out.length > 0 ? out : null;
+}
+
+export interface ArpeggioChordTracker {
+  lastChord: string | null;
+  pcCursor: Record<number, number>;
+}
+
+/**
+ * Resolve exact fretboard string & fret positions from the chord diagram whenever a step
+ * plays a named chord or an arpeggio of a named chord on Guitar or Ukulele.
+ * Guarantees that the fret numbers in tablature / GP5 match the exact chord numbers (e.g. Am = 2-0-0-0, C = 0-0-0-3, G = 0-2-3-2).
+ */
+export function resolveChordGuidedStepFingering(
+  board: 'guitar' | 'ukulele',
+  stepEvents: LooperNoteEvent[],
+  tracker: ArpeggioChordTracker
+): SolvedFretNote[] | null {
+  if (stepEvents.length !== 1) return null;
+  const ev = stepEvents[0];
+
+  // 1. Strummed chord event -> use exact chord diagram shape when pitch classes agree
+  if (ev.type === 'chord') {
+    const shapeStrings = getChordShapeStrings(board, ev.label);
+    if (!shapeStrings) return null;
+
+    const shapePcs = new Set(shapeStrings.map((s) => s.pitchClass));
+    const eventMidis = ev.notes
+      .map(noteNameToMidi)
+      .filter((m): m is number => m !== null);
+    if (eventMidis.length === 0) return null;
+
+    const allCompatible = eventMidis.every((m) => shapePcs.has(((m % 12) + 12) % 12));
+    if (!allCompatible) return null;
+
+    tracker.lastChord = ev.label;
+    tracker.pcCursor = {};
+    return shapeStrings
+      .map(({ stringIndex, fret, midi, octaveAdjusted }) => ({
+        stringIndex,
+        fret,
+        midi,
+        octaveAdjusted,
+      }))
+      .sort((a, b) => a.stringIndex - b.stringIndex);
+  }
+
+  // 2. Arpeggio note event ("... · Arpège Am") -> pluck the exact string & fret from the chord shape!
+  if (ev.type === 'note' && ev.notes.length === 1) {
+    const arpChord = extractArpeggioChordSymbol(ev.fullLabel);
+    if (!arpChord) return null;
+
+    const shapeStrings = getChordShapeStrings(board, arpChord);
+    if (!shapeStrings) return null;
+
+    const noteMidi = noteNameToMidi(ev.notes[0]);
+    if (noteMidi === null) return null;
+
+    if (tracker.lastChord !== arpChord) {
+      tracker.lastChord = arpChord;
+      tracker.pcCursor = {};
+    }
+
+    const pc = ((noteMidi % 12) + 12) % 12;
+    const matches = shapeStrings.filter((s) => s.pitchClass === pc);
+    if (matches.length === 0) return null;
+
+    const idx = tracker.pcCursor[pc] ?? 0;
+    const chosen = matches[idx % matches.length];
+    tracker.pcCursor[pc] = (idx + 1) % matches.length;
+
+    return [
+      {
+        stringIndex: chosen.stringIndex,
+        fret: chosen.fret,
+        midi: chosen.midi,
+        octaveAdjusted: chosen.midi !== noteMidi,
+      },
+    ];
+  }
+
+  return null;
 }
 
 /** Find matching 17-key kalimba tine for a given note */

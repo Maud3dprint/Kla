@@ -7,6 +7,10 @@ import {
   solvePlayableStepFingering,
   StringInstrumentKind,
 } from './fretboardFingering';
+import {
+  ArpeggioChordTracker,
+  resolveChordGuidedStepFingering,
+} from './realInstrumentGuide';
 
 /**
  * Pure TypeScript Guitar Pro 5.00 ("FICHIER GUITAR PRO v5.00") binary exporter.
@@ -267,6 +271,7 @@ function buildMeasureBeats(
   // Build note lists per 16th-note step (0..15)
   const stepNotes: Array<GpNoteEntry[] | null> = Array(16).fill(null);
   let prevHandFret: number | null = null;
+  const arpTracker: ArpeggioChordTracker = { lastChord: null, pcCursor: {} };
 
   for (let step = 0; step < 16; step++) {
     const evs = secEvents.filter((e) => e.step === step);
@@ -284,23 +289,31 @@ function buildMeasureBeats(
       }
       if (notes.length > 0) stepNotes[step] = notes;
     } else {
-      const rawMidis = evs
-        .flatMap((e) => e.notes)
-        .map(noteToMidi)
-        .filter((m): m is number => m !== null)
-        .sort((a, b) => a - b);
+      const chordGuided =
+        !cfg.isMonophonic && (cfg.kind === 'guitar' || cfg.kind === 'ukulele')
+          ? resolveChordGuidedStepFingering(cfg.kind, evs, arpTracker)
+          : null;
 
-      const targetMidis =
-        cfg.isMonophonic && rawMidis.length > 1
-          ? [rawMidis[rawMidis.length - 1]]
-          : rawMidis;
+      let solved = chordGuided;
+      if (!solved) {
+        const rawMidis = evs
+          .flatMap((e) => e.notes)
+          .map(noteToMidi)
+          .filter((m): m is number => m !== null)
+          .sort((a, b) => a - b);
 
-      const solved = solvePlayableStepFingering(targetMidis, {
-        openStrings: cfg.strings,
-        maxFret: cfg.maxFret,
-        instrumentKind: cfg.kind,
-        prevHandFret,
-      });
+        const targetMidis =
+          cfg.isMonophonic && rawMidis.length > 1
+            ? [rawMidis[rawMidis.length - 1]]
+            : rawMidis;
+
+        solved = solvePlayableStepFingering(targetMidis, {
+          openStrings: cfg.strings,
+          maxFret: cfg.maxFret,
+          instrumentKind: cfg.kind,
+          prevHandFret,
+        });
+      }
 
       const center = getHandCenterFret(solved);
       if (center !== null) prevHandFret = center;
